@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "222";
+const UI_VERSION = "223";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -14884,32 +14884,57 @@ function renderPackingDraftTable() {
   const cabs = packingDraft.cabinets || [];
   let h = "<table class='data-table'><thead><tr>" +
     "<th>Артикул</th><th>Размер</th><th>Штрихкод</th><th>Нужно</th><th>В наличии</th><th>В упаковку</th>";
-  for (const c of cabs) h += `<th>${escapeHtml(c.name || c.code)}</th>`;
+  for (const c of cabs) h += `<th title="Распределение по связке">${escapeHtml(c.name || c.code)}</th>`;
   h += "<th>Статус</th><th></th></tr></thead><tbody>";
   packingDraft.items.forEach((it, idx) => {
+    it.allocation = packingNormalizeAlloc(it.allocation || {}, cabs.map(c=>c.code), it.pack_qty);
+    const status = it.pack_qty >= it.need_qty ? "ok" : (it.pack_qty > 0 ? "partial" : "missing");
+    it.status = status;
     h += `<tr data-idx="${idx}">` +
       `<td>${escapeHtml(it.article)}</td>` +
       `<td>${escapeHtml(it.size || "—")}</td>` +
       `<td>${escapeHtml(it.barcode || "")}</td>` +
       `<td class="num">${it.need_qty}</td>` +
       `<td class="num">${it.available_qty}</td>` +
-      `<td class="num"><input type="number" min="0" max="${it.available_qty}" value="${it.pack_qty}" data-pack-idx="${idx}" style="width:72px"></td>`;
+      `<td class="num"><div style="display:flex;gap:4px;align-items:center;justify-content:flex-end">` +
+        `<button class="btn btn-sm" data-pack-dec="${idx}" title="Убавить">−</button>` +
+        `<input type="number" min="0" max="${it.available_qty}" value="${it.pack_qty}" data-pack-idx="${idx}" style="width:64px">` +
+        `<button class="btn btn-sm" data-pack-inc="${idx}" title="Добавить">+</button>` +
+      `</div></td>`;
     for (const c of cabs) {
       const v = (it.allocation && it.allocation[c.code]) || 0;
-      h += `<td class="num"><input type="number" min="0" value="${v}" data-alloc-idx="${idx}" data-cab="${escapeHtml(c.code)}" style="width:72px"></td>`;
+      h += `<td class="num"><input type="number" min="0" max="${it.pack_qty}" value="${v}" data-alloc-idx="${idx}" data-cab="${escapeHtml(c.code)}" style="width:72px"></td>`;
     }
-    h += `<td>${escapeHtml(it.status || "")}</td>` +
-      `<td><button class="btn btn-sm" data-pack-fill="${idx}">max</button></td></tr>`;
+    const stLabel = status === "ok" ? "ок" : (status === "partial" ? "частично" : "нет");
+    h += `<td>${stLabel}</td>` +
+      `<td><div style="display:flex;gap:4px"><button class="btn btn-sm" data-pack-fill="${idx}" title="Заполнить до максимума">max</button><button class="btn btn-sm" data-pack-zero="${idx}" title="Убрать из упаковки">0</button></div></td></tr>`;
   });
   h += "</tbody></table>";
   wrap.innerHTML = h;
+  const clampPack = (it, v) => Math.max(0, Math.min(Number(v||0), it.available_qty, it.need_qty));
+  const codes = cabs.map(c=>c.code);
   wrap.querySelectorAll("[data-pack-idx]").forEach(inp => {
     inp.addEventListener("change", e => {
       const i = Number(e.target.dataset.packIdx);
       const it = packingDraft.items[i];
-      const v = Math.max(0, Math.min(Number(e.target.value||0), it.available_qty, it.need_qty));
-      it.pack_qty = v; e.target.value = String(v);
-      it.allocation = packingAllocate(it.pack_qty, cabs.map(c=>c.code));
+      it.pack_qty = clampPack(it, e.target.value);
+      it.allocation = packingAllocate(it.pack_qty, codes);
+      renderPackingDraftTable();
+    });
+  });
+  wrap.querySelectorAll("[data-pack-inc]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const it = packingDraft.items[Number(btn.dataset.packInc)];
+      it.pack_qty = clampPack(it, it.pack_qty + 1);
+      it.allocation = packingAllocate(it.pack_qty, codes);
+      renderPackingDraftTable();
+    });
+  });
+  wrap.querySelectorAll("[data-pack-dec]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const it = packingDraft.items[Number(btn.dataset.packDec)];
+      it.pack_qty = clampPack(it, it.pack_qty - 1);
+      it.allocation = packingAllocate(it.pack_qty, codes);
       renderPackingDraftTable();
     });
   });
@@ -14918,16 +14943,23 @@ function renderPackingDraftTable() {
       const i = Number(e.target.dataset.allocIdx); const cab = e.target.dataset.cab;
       const it = packingDraft.items[i]; it.allocation = it.allocation || {};
       it.allocation[cab] = Math.max(0, Number(e.target.value||0));
-      let sum = 0; for (const c of cabs) sum += Number(it.allocation[c.code]||0);
-      if (sum > it.pack_qty) it.allocation[cab] = Math.max(0, it.pack_qty - (sum - Number(it.allocation[cab]||0)));
+      it.allocation = packingNormalizeAlloc(it.allocation, codes, it.pack_qty);
       renderPackingDraftTable();
     });
   });
   wrap.querySelectorAll("[data-pack-fill]").forEach(btn => {
     btn.addEventListener("click", () => {
-      const i = Number(btn.dataset.packFill); const it = packingDraft.items[i];
-      it.pack_qty = Math.min(it.need_qty, it.available_qty);
-      it.allocation = packingAllocate(it.pack_qty, cabs.map(c=>c.code));
+      const it = packingDraft.items[Number(btn.dataset.packFill)];
+      it.pack_qty = clampPack(it, Math.min(it.need_qty, it.available_qty));
+      it.allocation = packingAllocate(it.pack_qty, codes);
+      renderPackingDraftTable();
+    });
+  });
+  wrap.querySelectorAll("[data-pack-zero]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const it = packingDraft.items[Number(btn.dataset.packZero)];
+      it.pack_qty = 0;
+      it.allocation = packingAllocate(0, codes);
       renderPackingDraftTable();
     });
   });
@@ -14936,6 +14968,7 @@ function renderPackingDraftTable() {
 function packingAllocate(packQty, codes) {
   const w = {"ip_prudnikov_wb":1,"oo_joinco":2,"ip_prudnikov":3};
   const alloc = {}; codes.forEach(c=>alloc[c]=0);
+  packQty = Math.max(0, Number(packQty || 0));
   if (packQty<=0 || !codes.length) return alloc;
   const totalW = codes.reduce((s,c)=>s+Math.max(0,Number(w[c]||1)),0) || codes.length;
   let remain = packQty; const fracs=[];
@@ -14946,6 +14979,24 @@ function packingAllocate(packQty, codes) {
   fracs.sort((a,b)=>b[0]-a[0] || codes.indexOf(a[1])-codes.indexOf(b[1]));
   for (const [,c] of fracs) { if (remain<=0) break; alloc[c]++; remain--; }
   return alloc;
+}
+
+function packingNormalizeAlloc(alloc, codes, packQty) {
+  const out = {}; codes.forEach(c => { out[c] = Math.max(0, Number((alloc||{})[c] || 0)); });
+  packQty = Math.max(0, Number(packQty || 0));
+  let sum = codes.reduce((s,c)=>s + out[c], 0);
+  if (sum <= packQty) return out;
+  const scale = packQty / (sum || 1);
+  let remain = packQty;
+  const fracs = [];
+  for (const c of codes) {
+    const exact = out[c] * scale;
+    const base = Math.floor(exact);
+    out[c] = base; remain -= base; fracs.push([exact-base, c]);
+  }
+  fracs.sort((a,b)=>b[0]-a[0] || codes.indexOf(a[1])-codes.indexOf(b[1]));
+  for (const [,c] of fracs) { if (remain<=0) break; out[c]++; remain--; }
+  return out;
 }
 
 async function commitPackingDraft() {

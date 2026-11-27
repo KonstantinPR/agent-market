@@ -89,3 +89,25 @@ def test_packing_revert_blocked_when_stock_changed(db, tmp_path, monkeypatch):
         assert False, "expected PackingError"
     except packing.PackingError as e:
         assert "изменился" in str(e).lower()
+
+
+def test_allocate_by_priority_weights():
+    codes = ["ip_prudnikov_wb", "oo_joinco", "ip_prudnikov"]
+    w = packing.DEFAULT_CABINET_WEIGHTS
+    assert packing.allocate_by_priority(1, codes, w) == {
+        "ip_prudnikov_wb": 0, "oo_joinco": 0, "ip_prudnikov": 1,
+    }
+    assert packing.allocate_by_priority(3, codes, w) == {
+        "ip_prudnikov_wb": 1, "oo_joinco": 1, "ip_prudnikov": 1,
+    }
+    assert packing.allocate_by_priority(5, codes, w) == {
+        "ip_prudnikov_wb": 1, "oo_joinco": 2, "ip_prudnikov": 2,
+    }
+
+
+def test_normalize_allocation_caps_to_pack_qty():
+    codes = ["ip_prudnikov_wb", "oo_joinco", "ip_prudnikov"]
+    alloc = {"ip_prudnikov_wb": 3, "oo_joinco": 3, "ip_prudnikov": 3}
+    norm = packing.normalize_allocation(alloc, codes, 5)
+    assert sum(norm.values()) == 5
+    assert norm["ip_prudnikov_wb"] <= 3 and norm["oo_joinco"] <= 3 and norm["ip_prudnikov"] <= 3
