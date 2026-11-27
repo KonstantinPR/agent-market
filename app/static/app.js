@@ -12001,6 +12001,13 @@ const ozPricingHeaders = [
   { k: "floor_price", label: "Пол (break-even), руб", num: true, render: cellFmts.money, tip: "Минимальная цена безубыточности Ozon: себестоимость + комиссия + логистика + хранение + услуги." },
   { k: "margin_pct", label: "Маржа факт, %", num: true, render: cellFmts.pct, tip: "Рентабельность за окно по детализации Ozon: прибыль ÷ выручка × 100." },
   { k: "margin_pct_at_target", label: "Маржа при цели, %", num: true, render: cellFmts.pct, tip: "Прогноз рентабельности при целевой цене, %." },
+  { k: "annual_yield_pct", label: "Доходн./год, %", num: true, render: (v) => {
+      if (v == null || v === "") return "—";
+      const n = Number(v);
+      const cls = n < 0 ? "neg" : (n < 20 ? "warn" : "pos");
+      const title = "Оценка годовой доходности капитала: прибыль/шт × оборот×365 / полная себестоимость. Ориентир депозита ~20% годовых.";
+      return `<span class="${cls}" title="${title}">${fmt(n)}%</span>`;
+    }, tip: "T-95: оценка годовой доходности капитала. Прибыль/шт × оборот в год / полная себестоимость (закупка+комиссия+логистика+хранение+прочие удержания/штрафы). Ниже 20% — слабее банковского депозита." },
   { k: "stock", label: "Остаток", num: true, render: cellFmts.int, tip: "Остаток Ozon на складе по последнему срезу стоков (без «в пути»). Нет данных = SKIP." },
   { k: "in_way", label: "В пути", num: true, render: cellFmts.int, tip: "«В пути» Ozon по последнему срезу стоков (promised_amount). В остаток не входит." },
   { k: "velocity", label: "v, шт/дн", num: true, render: (v) => v == null ? "—" : Number(v).toFixed(1), tip: "Скорость продаж Ozon за окно, шт/дн." },
@@ -13639,8 +13646,8 @@ function renderPricingCostWarn(data) {
   }
   if (ayKnown && ayAvg != null && ayAvg < dep) {
     parts.push("T-95: средняя доходность капитала по товарам с данными ~" + fmt(ayAvg) +
-      "%/год, ниже ориентира " + fmt(dep) + "%/год. Товаров ниже ориентира: " + fmt(ayLow) +
-      " из " + fmt(ayKnown) + " — стоит обратить внимание.");
+      "%/год, ниже ориентира " + fmt(dep) + "%/год (сигнал по фирме/портфелю). Товаров ниже ориентира: " + fmt(ayLow) +
+      " из " + fmt(ayKnown) + " — стоит обратить внимание, но не демпинговать ниже пола.");
   } else if (ayLow > 0) {
     parts.push("T-95: товаров с доходностью ниже ориентира " + fmt(dep) + "%/год: " +
       fmt(ayLow) + " из " + fmt(ayKnown) + ".");
@@ -13831,6 +13838,7 @@ async function renderPricingOzon(apply, applyNote) {
       msg.textContent = summary;
     };
     await refreshPricingLastApply("ozon");
+    renderPricingCostWarn(data);
     updateSummary(rows);
     pagedTable($("#pricingTable"), colViewHeaders("pricing", ozPricingHeaders), rows, null, null, colViewPinKeys("pricing"), {
       footersFn: pricingFooters,

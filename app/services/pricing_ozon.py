@@ -40,6 +40,7 @@ from app.services.pricing import (
     _cash_flow_bias,
     _clamp,
     _damp_raise_settings,
+    _full_unit_cost,
     _nothing_applied_note,
     _num,
     _reason_add,
@@ -285,12 +286,14 @@ def _unit_econ_from_margin(row: dict) -> Optional[dict]:
     revenue = _num(row.get("revenue"))
     if sells <= 0 or revenue <= 0:
         return None
+    services_unit = abs(_num(row.get("accrued_services"))) / sells
+    other_unit = abs(_num(row.get("accrued_other"))) / sells
     return {
         "comm_rate": min(0.5, abs(_num(row.get("commission"))) / revenue),
         "logistics_unit": abs(_num(row.get("accrued_logistics"))) / sells,
         "storage_unit": abs(_num(row.get("storage"))) / sells,
-        "services_unit": abs(_num(row.get("accrued_services"))) / sells,
-        "other_unit": abs(_num(row.get("accrued_other"))) / sells,
+        "services_unit": services_unit,
+        "other_unit": other_unit + services_unit,
         "net_cost": _num(row.get("net_cost")),
         "commission_per_one": _num(row.get("commission_per_one")),
         "services_per_one": _num(row.get("services_per_one")),
@@ -442,6 +445,8 @@ def _base_row_ozon(f: dict) -> dict:
         "last_sale_days_ago": f.get("last_sale_days_ago"),
         "doc": None, "replenishable": bool(f.get("replenishable")),
         "stock_value": f.get("stock_value", 0.0),
+        "full_unit_cost": _full_unit_cost(f, vis=f.get("price")),
+        "annual_yield_pct": None, "unprofitable_annual": False,
         "action": "HOLD", "status": "hold", "reason": "",
         "target_price": f["price"], "delta_price": 0.0, "delta_pct": 0.0,
         "margin_pct": f.get("margin_pct"),
@@ -547,6 +552,19 @@ def _decide_ozon(f: dict, s: dict) -> dict:
 
     doc = stock / v_proj if (v_proj > 0 and stock is not None) else float("inf")
     base["doc"] = round(doc, 1) if doc != float("inf") else None
+
+    full_cost = _full_unit_cost(f, vis=price)
+    if full_cost and full_cost > 0:
+        profit_per_one = _num(f.get("margin_per_one"))
+        if profit_per_one == 0 and _num(f.get("v_proj")) > 0:
+            profit_per_one = (price * (1 - _num(f.get("comm_rate")))
+                              - _num(f.get("logistics_unit")) - _num(f.get("storage_unit"))
+                              - _num(f.get("other_unit")) - _num(f.get("net_cost")))
+        annual_profit = profit_per_one * max(0.0, _num(f.get("v_proj"))) * 365.0
+        annual_yield = round(annual_profit / full_cost * 100.0, 1)
+        base["full_unit_cost"] = round(full_cost, 2)
+        base["annual_yield_pct"] = annual_yield
+        base["unprofitable_annual"] = annual_yield < _num(s.get("deposit_annual_pct"), 20.0)
 
     if use_returns and _num(f.get("return_rate")) > _num(s["return_penalty"]) * 100:
         base.update(action="SKIP", status="skipped_returns",
@@ -808,12 +826,31 @@ def recommendations_ozon(
     # T-64: кулдаун — сразу в таблице (см. pricing.recommendations).
     mark_cooldown(rows, _recent_applied(db, int(s["cooldown_days"]), today),
                   s["cooldown_days"])
+    for r in rows:
+        ay = r.get("annual_yield_pct")
+        if ay is not None:
+            dep = _num(s.get("deposit_annual_pct"), 20.0)
+            flag = " ⚠ ниже депозита" if float(ay) < dep else ""
+            r["reason"] = (r.get("reason") or "") + (
+                f" · расчёт: доходность капитала ~{float(ay):.1f}%/год{flag}, ориентир {dep:.0f}%")
+    annual_known = [r for r in rows if r.get("annual_yield_pct") is not None]
+    deposit_pct = _num(s.get("deposit_annual_pct"), 20.0)
+    annual_low = [r for r in annual_known
+                  if float(r.get("annual_yield_pct") or 0) < deposit_pct]
+    avg_annual_yield = (round(sum(float(r.get("annual_yield_pct") or 0) for r in annual_known) / len(annual_known), 1)
+                        if annual_known else None)
+    firm_yield_below = bool(annual_known) and avg_annual_yield is not None and avg_annual_yield < deposit_pct
     return {
         "rows": rows, "count": len(rows),
         "date_from": str(date_from), "date_to": str(date_to),
         "prices_source": source,
         "prices_updated_at": updated_at.isoformat() if updated_at else None,
         "main_influence": {"count": len(main_map or {})},
+        "annual_yield_known": len(annual_known),
+        "annual_yield_low": len(annual_low),
+        "annual_yield_avg": avg_annual_yield,
+        "annual_yield_firm_below_deposit": firm_yield_below,
+        "deposit_annual_pct": deposit_pct,
     }
 
 

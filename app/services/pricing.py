@@ -1662,10 +1662,12 @@ def recommendations(
         s["cooldown_days"])
 
     annual_known = [r for r in out_rows if r.get("annual_yield_pct") is not None]
+    deposit_pct = _num(s.get("deposit_annual_pct"), 20.0)
     annual_low = [r for r in annual_known
-                  if float(r.get("annual_yield_pct") or 0) < _num(s.get("deposit_annual_pct"), 20.0)]
+                  if float(r.get("annual_yield_pct") or 0) < deposit_pct]
     avg_annual_yield = (round(sum(float(r.get("annual_yield_pct") or 0) for r in annual_known) / len(annual_known), 1)
                         if annual_known else None)
+    firm_yield_below = bool(annual_known) and avg_annual_yield is not None and avg_annual_yield < deposit_pct
     return {
         "rows": out_rows,
         "settings": s,
@@ -1683,6 +1685,8 @@ def recommendations(
         "annual_yield_known": len(annual_known),
         "annual_yield_low": len(annual_low),
         "annual_yield_avg": avg_annual_yield,
+        "annual_yield_firm_below_deposit": firm_yield_below,
+        "deposit_annual_pct": deposit_pct,
         "as_of": str(today),
         "date_from": str(now_from),
         "date_to": str(now_to),

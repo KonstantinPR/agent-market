@@ -94,6 +94,19 @@ def test_group_offers_representative_is_max(db):
     assert [o["offer_id"] for o in g["offers"]] == ["TIE-42", "TIE-43"]
 
 
+def test_t95_ozon_annual_yield_fields(db):
+    _seed(db, "OZAY", price=1200, stock=50, net_cost=300,
+          sells=[(1, 5, 0), (2, 5, 0), (3, 5, 0), (4, 5, 0)])
+    rec = oz.recommendations_ozon(db)
+    r = _row(rec, "OZAY")
+    assert r["full_unit_cost"] is not None and r["full_unit_cost"] > 0
+    assert r["annual_yield_pct"] is not None
+    assert rec["annual_yield_known"] >= 1
+    assert "annual_yield_low" in rec
+    assert "annual_yield_avg" in rec
+    assert "annual_yield_firm_below_deposit" in rec
+
+
 # ----------------------------------------------------------- правила решения
 def test_sold_out_holds(db):
     _seed(db, "OZ-1", stock=0, sells=[(1, 1, 0)])
