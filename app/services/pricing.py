@@ -1661,6 +1661,11 @@ def recommendations(
         out_rows, _recent_applied(db, int(_num(s["cooldown_days"])), today),
         s["cooldown_days"])
 
+    annual_known = [r for r in out_rows if r.get("annual_yield_pct") is not None]
+    annual_low = [r for r in annual_known
+                  if float(r.get("annual_yield_pct") or 0) < _num(s.get("deposit_annual_pct"), 20.0)]
+    avg_annual_yield = (round(sum(float(r.get("annual_yield_pct") or 0) for r in annual_known) / len(annual_known), 1)
+                        if annual_known else None)
     return {
         "rows": out_rows,
         "settings": s,
@@ -1675,6 +1680,9 @@ def recommendations(
         # оценена по соседям — для предупреждения и кнопки в UI.
         "no_cost": sum(1 for r in out_rows if _num(r.get("net_cost_catalog")) <= 0),
         "cost_estimated": sum(1 for r in out_rows if r.get("net_cost_est")),
+        "annual_yield_known": len(annual_known),
+        "annual_yield_low": len(annual_low),
+        "annual_yield_avg": avg_annual_yield,
         "as_of": str(today),
         "date_from": str(now_from),
         "date_to": str(now_to),
@@ -1889,6 +1897,11 @@ def _reason_trace(r: dict, s: dict) -> str:
         parts.append("T-95: скидка ниже плана WB (риск потери акции)")
     if r.get("promo_limit_applied"):
         parts.append(f"R20: цена ограничена порогом акции {float(r.get('promo_limit_price') or 0):.0f} ₽")
+    ay = r.get("annual_yield_pct")
+    if ay is not None:
+        dep = _num(s.get("deposit_annual_pct"), 20.0)
+        flag = " ⚠ ниже депозита" if float(ay) < dep else ""
+        parts.append(f"доходность капитала ~{float(ay):.1f}%/год{flag}, ориентир {dep:.0f}%")
     return " · расчёт: " + "; ".join(parts)
 
 
@@ -2144,6 +2157,7 @@ def _base_row(f: dict) -> dict:
         "current_vis": f["current_vis"], "avg_price": f["avg_price"], "eff": None,
         "stock": f["stock"], "velocity": f["velocity"], "v_proj": f["v_proj"],
         "stock_value": round(_num(f.get("stock")) * _num(f.get("net_cost")), 2),
+        "full_unit_cost": None, "annual_yield_pct": None, "unprofitable_annual": False,
         "doc": None, "conv_pct": None, "backlog": 0, "net_cost": f["net_cost"],
         # T-81: себестоимость из каталога и признак её оценки по соседям.
         "net_cost_catalog": _num(f.get("net_cost_catalog", f["net_cost"])),
@@ -3347,6 +3361,21 @@ def _decide(f: dict, s: dict) -> dict:
     base["conv_pct"] = round(conv, 2)
     backlog = max(f["adds"] - f["orders"], 0)
     base["backlog"] = backlog
+
+    # T-95: годовая доходность капитала (прибыль/шт × оборот в год) / полная себестоимость.
+    # Ориентир: банковский депозит ~20% годовых.
+    full_cost = _full_unit_cost(f, vis=cur_vis)
+    if full_cost and full_cost > 0:
+        profit_per_one = _num(f.get("margin_per_one"))
+        if profit_per_one == 0 and _num(f.get("v_proj")) > 0:
+            profit_per_one = (cur_vis * (1 - _num(f.get("comm_rate")))
+                              - _num(f.get("logistics_unit")) - _num(f.get("storage_unit"))
+                              - _num(f.get("other_unit")) - _num(f.get("net_cost")))
+        annual_profit = profit_per_one * max(0.0, _num(f.get("v_proj"))) * 365.0
+        annual_yield = round(annual_profit / full_cost * 100.0, 1)
+        base["full_unit_cost"] = round(full_cost, 2)
+        base["annual_yield_pct"] = annual_yield
+        base["unprofitable_annual"] = annual_yield < _num(s.get("deposit_annual_pct"), 20.0)
 
     # R3: пена возвратов/отмен (фактор «Возвраты/отмены», по умолчанию выкл.)
     if use_returns and f["returns_ratio"] > _num(s["return_penalty"]):

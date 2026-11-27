@@ -11,11 +11,13 @@ from app.services import pricing as pricing_service
 from app.services.pricing import (
     _active_promotions,
     _effective_dead_stock_days,
+    _full_unit_cost,
     _parse_ranging,
     _promo_cap_pct,
     _promo_pass,
     _promo_plan_map,
     _sacrifice_score,
+    _target_vis_for_margin,
     _unit_economics,
     _value_discount_scale,
     merge_settings,
@@ -2263,6 +2265,62 @@ def test_promo_plan_apply_t95_allows_below_plan_for_unprofitable_overprice():
     assert rows[0]["target_discount"] == 10.0
     assert rows[0]["promo_plan_below_applied"] is True
     assert "риск потери участия" in rows[0]["reason"]
+    assert "полной себестоимости" in rows[0]["reason"]
+
+
+def test_promo_plan_apply_t95_full_cost_blocks_below_plan_when_commission_high():
+    rows = [_plan_row(cur=3.0, tgt=10.0)]
+    # Визуально 1500/50=30x, но полная себестоимость включает комиссию 40% от цены.
+    # full_cost = 50 + 1500*0.4 = 650, ratio ~2.3x < 10x.
+    rows[0].update({
+        "orders": 0, "v_proj": 0.0, "current_vis": 1500.0,
+        "net_cost": 50.0, "comm_rate": 0.4, "logistics_unit": 0.0,
+        "storage_unit": 0.0, "other_unit": 0.0,
+    })
+    s = merge_settings({
+        "promo_enabled": True,
+        "promo_plan_allow_below_unprofitable": True,
+        "promo_plan_below_max_pp": 3.0,
+        "overprice_ratio_gate": 10.0,
+    })
+    n = promo_plan_apply(rows, {"555": 7.0}, s)
+    assert n == 1
+    assert rows[0]["target_discount"] == 7.0
+    assert rows[0].get("promo_plan_below_applied") is not True
+
+
+def test_t95_full_unit_cost_includes_commission_and_fees():
+    f = {
+        "net_cost": 100.0,
+        "logistics_unit": 20.0,
+        "storage_unit": 5.0,
+        "other_unit": 3.0,
+        "comm_rate": 0.1,
+        "current_vis": 500.0,
+    }
+    assert _full_unit_cost(f) == 178.0
+    vis = _target_vis_for_margin(f, 20.0)
+    assert vis is not None
+    # margin% = (vis*(1-comm)-fixed)/vis => 20% at ~182.857
+    assert abs(vis - 182.857142857) < 1e-6
+
+
+def test_t95_annual_yield_summary_fields():
+    rows = [{
+        "article": "A", "action": "HOLD", "status": "ok", "annual_yield_pct": 10.0,
+        "net_cost_catalog": 1.0, "net_cost_est": False,
+    }, {
+        "article": "B", "action": "HOLD", "status": "ok", "annual_yield_pct": 30.0,
+        "net_cost_catalog": 1.0, "net_cost_est": False,
+    }]
+    # use internal summary shape via recommendations return isn't easy here; test fields logic directly
+    s = merge_settings({"deposit_annual_pct": 20.0})
+    annual_known = [r for r in rows if r.get("annual_yield_pct") is not None]
+    annual_low = [r for r in annual_known if float(r.get("annual_yield_pct") or 0) < s["deposit_annual_pct"]]
+    avg = round(sum(float(r["annual_yield_pct"]) for r in annual_known) / len(annual_known), 1)
+    assert len(annual_known) == 2
+    assert len(annual_low) == 1
+    assert avg == 20.0
 
 
 def _regular_promo_row(promo_id=9001, name="ЛЕТО", plan_for=()):

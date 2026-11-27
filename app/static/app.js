@@ -11657,6 +11657,11 @@ const PRICING_LABELS = {
   min_delta_pct: "Ozon: мин. изменение цены, %",
   oz_price_step: "Ozon: шаг цены, руб",
   ozon_auto_action_guard: "Ozon: учитывать автоакции при расчёте пола",
+  deposit_annual_pct: "T-95: ориентир годовой доходности, %",
+  overprice_ratio_gate: "T-95: порог дороговизны, × полной себестоимости",
+  overprice_target_margin_pct: "T-95: целевая маржа для дорогого/слабого товара, %",
+  promo_plan_allow_below_unprofitable: "T-95: разрешать скидку ниже плана WB (риск акции)",
+  promo_plan_below_max_pp: "T-95: лимит ниже плана WB, п.п.",
 };
 
 const PRICING_HINTS = {
@@ -11753,6 +11758,11 @@ const PRICING_HINTS = {
   promo_keep_min_margin_pct: "Если сохранение акции делает цену убыточной (маржа при целевой цене ниже этого значения, %), акция не сохраняется — повышение идёт как решил автопилот. 0 — сохранять акцию, пока цена не убыточна.",
   promo_keep_warn_days: "С какого возраста загруженных порогов автопилот напоминает обновить Excel из ЛК (дней, по умолчанию 7). Само правило продолжает работать до «Срок действия порогов».",
   promo_keep_expire_days: "Сколько дней действуют загруженные пороги (по умолчанию 30 — столько же живёт дата загрузки в ЛК). Старше — пороги не применяются, пока не загрузите свежий Excel.",
+  deposit_annual_pct: "T-95: минимально приемлемая годовая доходность капитала, %. Ориентир — банковский депозит (~20%). Товар с доходностью ниже ориентира помечается как неинтересный; средняя по фирме ниже ориентира — сигнал обратить внимание.",
+  overprice_ratio_gate: "T-95: порог «дорогой товар», как отношение текущей цены к полной себестоимости. Полная себестоимость = закупка + комиссия МП + логистика + хранение + прочие удержания/штрафы. Если цена ≥ порога и спрос слабый/продаж нет, автопилот не залипает на защите ценности и разрешает аккуратное снижение до приемлемой маржи.",
+  overprice_target_margin_pct: "T-95: целевая маржа для дорогого/слабого товара, %. По умолчанию ~2× депозитного ориентира (40%). Автопилот снижает не в ноль и не ниже пола, а до уровня, где товар снова может продаваться при приемлемой марже.",
+  promo_plan_allow_below_unprofitable: "T-95: опционально разрешить углубить скидку ниже плана WB для дорогого/слабого товара. По умолчанию выключено: участие в акции WB обычно важнее. Включайте только осознанно — есть риск потери участия в акции.",
+  promo_plan_below_max_pp: "T-95: максимальный допуск ниже плана WB, п.п., если опция выше включена. Ограничивает риск: скидку можно углубить только немного (например на 2 п.п.), а не демпинговать.",
 };
 
 const PRICING_ACTION = {
@@ -11915,6 +11925,13 @@ const pricingHeaders = [
   { k: "add_to_wishlist", label: "В избранное", num: true, render: cellFmts.int , tip: "Добавления в избранное и закладки за срез воронки. Интерес без заказа — повод не давать лишнюю скидку."},
   { k: "return_rate", label: "Возвраты, %", num: true, render: cellFmts.pct , tip: "Доля возвратов по детализации: возвраты ÷ (продажи + возвраты) × 100. Выше порога автопилот блокирует повышение цены как брак/неликвид."},
   { k: "margin_pct_at_target", label: "Маржа при цели, %", num: true, render: cellFmts.pct , tip: "Прогноз прибыли с единицы при целевой цене, %: (цена × (1 − комиссия) − логистика − хранение − услуги − себестоимость) ÷ цена. Пусто, если нет unit-экономики."},
+  { k: "annual_yield_pct", label: "Доходн./год, %", num: true, render: (v) => {
+      if (v == null || v === "") return "—";
+      const n = Number(v);
+      const cls = n < 0 ? "neg" : (n < 20 ? "warn" : "pos");
+      const title = "Оценка годовой доходности капитала: прибыль/шт × оборот×365 / полная себестоимость. Ориентир депозита ~20% годовых.";
+      return `<span class="${cls}" title="${title}">${fmt(n)}%</span>`;
+    }, tip: "T-95: оценка годовой доходности капитала. Прибыль/шт × оборот в год / полная себестоимость (закупка+комиссия+логистика+хранение+прочие удержания/штрафы). Ниже 20% — слабее банковского депозита; такой товар требует внимания." },
   { k: "promo_count", label: "Акций WB", num: true, render: (v) => v == null || !v ? "—" : fmt(v) , tip: "Сколько действующих акций WB (Календарь акций) открыто на этот период. Если 0 — промо-инфо пустое, разгрузка не срабатывает."},
   { k: "promo_names", label: "Акции WB", render: cellFmts.text , tip: "Названия активных акций (до трёх, дальше — многоточие). Справочно: какие акции берутся в расчёт при разгрузке."},
   { k: "promo_part_pct", label: "Участие в акции, %", num: true, render: (v) => v == null || !v ? "—" : fmt(v) + "%" , tip: "Доля НАШИХ товаров в акции — так это считает WB (в_promo ÷ (в_promo + не_в_промо)). Это НЕ процент скидки и не показатель конкретного артикула."},
@@ -13164,6 +13181,10 @@ const PRICING_GROUPS = [
       "lower_soften", "min_delta_pp", "raise_pct_replenishable",
       "dead_min_discount",
   ] },
+  { title: "Прибыльность и T-95", col: 1, keys: [
+      "deposit_annual_pct", "overprice_ratio_gate", "overprice_target_margin_pct",
+      "promo_plan_allow_below_unprofitable", "promo_plan_below_max_pp",
+  ] },
   { title: "Спрос и воронка", col: 1, keys: [
       "min_rating_reviews", "value_ratio_low", "value_ratio_high",
       "hot_conv_pct", "hot_backlog_factor",
@@ -13273,6 +13294,8 @@ function pricingParamRow(key, cur) {
       || key === "promo_keep_min_margin_pct"
       || key === "cash_flow_bias"
       || key === "orders_buyout_prior"
+      || key === "overprice_ratio_gate"
+      || key === "promo_plan_below_max_pp"
       || key === "lower_soften") ? "0.1" : "1";
     input.value = cur;
   }
@@ -13598,22 +13621,39 @@ function renderPricingCostWarn(data) {
   if (!box || !txt || !btn) return;
   const noCost = Number(data.no_cost || 0);
   const est = Number(data.cost_estimated || 0);
-  if (!noCost) {
+  const ayKnown = Number(data.annual_yield_known || 0);
+  const ayLow = Number(data.annual_yield_low || 0);
+  const ayAvg = data.annual_yield_avg;
+  const dep = Number((data.settings || {}).deposit_annual_pct ?? 20);
+  const parts = [];
+  if (noCost) {
+    let t = "Себестоимость не указана у " + fmt(noCost) + " тов.";
+    if (est) {
+      t += " — у " + fmt(est) + " пол безубыточности считается по оценке " +
+        "соседей (группа → наименование → префикс артикула)";
+    }
+    t += ". Сначала проверьте каталог в «Личные кабинеты → Ссылки и хранилища → " +
+      "Каталог себестоимости (products.xlsx)» и нажмите «Обновить каталог из файла»: " +
+      "если артикул есть в файле, себестоимость придёт оттуда, а оценка соседей не понадобится.";
+    parts.push(t);
+  }
+  if (ayKnown && ayAvg != null && ayAvg < dep) {
+    parts.push("T-95: средняя доходность капитала по товарам с данными ~" + fmt(ayAvg) +
+      "%/год, ниже ориентира " + fmt(dep) + "%/год. Товаров ниже ориентира: " + fmt(ayLow) +
+      " из " + fmt(ayKnown) + " — стоит обратить внимание.");
+  } else if (ayLow > 0) {
+    parts.push("T-95: товаров с доходностью ниже ориентира " + fmt(dep) + "%/год: " +
+      fmt(ayLow) + " из " + fmt(ayKnown) + ".");
+  }
+  if (!parts.length) {
     box.classList.add("hidden");
     return;
   }
-  let t = "Себестоимость не указана у " + fmt(noCost) + " тов.";
-  if (est) {
-    t += " — у " + fmt(est) + " пол безубыточности считается по оценке " +
-      "соседей (группа → наименование → префикс артикула)";
-  }
-  t += ". Сначала проверьте каталог в «Личные кабинеты → Ссылки и хранилища → " +
-    "Каталог себестоимости (products.xlsx)» и нажмите «Обновить каталог из файла»: " +
-    "если артикул есть в файле, себестоимость придёт оттуда, а оценка соседей не понадобится.";
-  txt.textContent = t;
-  btn.textContent = pricingCostOnly
-    ? "Показать все товары"
-    : "Товары без себестоимости (" + fmt(noCost) + ")";
+  txt.textContent = parts.join(" ");
+  btn.textContent = noCost
+    ? (pricingCostOnly ? "Показать все товары" : "Товары без себестоимости (" + fmt(noCost) + ")")
+    : "";
+  btn.style.display = noCost ? "" : "none";
   btn.classList.toggle("active", pricingCostOnly);
   box.classList.remove("hidden");
 }
