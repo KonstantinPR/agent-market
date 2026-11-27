@@ -84,6 +84,21 @@ PRICING_DEFAULTS = {
     # не увеличиваем вовсе (0.0); между порогами — линейно.
     "value_ratio_low": 1.0,
     "value_ratio_high": 4.0,
+    # T-95: ориентир доходности капитала (депозит). Сигнал «неинтересный товар»
+    # и цель мягкого снижения для переоценённых товаров без спроса. 20% годовых —
+    # ориентир банковского депозита; 40% — целевая маржа при перегреве цены.
+    "deposit_annual_pct": 20.0,
+    # T-95: если витрина/полная себестоимость >= порога и спрос слабый/продаж нет,
+    # защита «ценный товар» не блокирует снижение; цель — маржа ~2× депозитного
+    # ориентира (но не ниже пола). 0 = выключить правило.
+    # Полная себестоимость = закупка + комиссия МП + логистика + хранение + прочие удержания/штрафы.
+    "overprice_ratio_gate": 10.0,
+    "overprice_target_margin_pct": 40.0,
+    # T-95: разрешать R19 опускать скидку НИЖЕ плана WB (т.е. снижать цену ниже
+    # рекомендации акции) только для переоценённых/низкодоходных товаров.
+    # По умолчанию выкл.: план WB остаётся жёстким потолком скидки.
+    "promo_plan_allow_below_unprofitable": False,
+    "promo_plan_below_max_pp": 2.0,
     # T-14: качественные гейты для RAISE. Рейтинг здесь — «Рейтинг по отзывам»
     # из воронки продаж (1..5): низкий рейтинг не даёт поднимать цену.
     "min_rating_for_raise": 4.2,
@@ -1868,6 +1883,12 @@ def _reason_trace(r: dict, s: dict) -> str:
             parts.append(f"маржа {_num(margin):.1f}%")
     else:
         parts.append(f"итог {r.get('action') or '—'} / {r.get('status') or '—'}")
+    if r.get("promo_plan_pct") is not None and r.get("promo_cap_applied"):
+        parts.append(f"план акции WB {float(r.get('promo_plan_pct') or 0):.1f}%")
+    if r.get("promo_plan_below_applied"):
+        parts.append("T-95: скидка ниже плана WB (риск потери акции)")
+    if r.get("promo_limit_applied"):
+        parts.append(f"R20: цена ограничена порогом акции {float(r.get('promo_limit_price') or 0):.0f} ₽")
     return " · расчёт: " + "; ".join(parts)
 
 
@@ -2636,6 +2657,35 @@ def promo_plan_apply(rows: list, plan_map: dict, s: dict) -> int:
         if tgt <= effective_cap + 1e-9:
             continue
         price = _num(r.get("price"))
+
+        allow_below = bool(s.get("promo_plan_allow_below_unprofitable", False))
+        below_max_pp = max(0.0, _num(s.get("promo_plan_below_max_pp"), 2.0))
+        overprice_gate = _num(s.get("overprice_ratio_gate"), 10.0)
+        vis = _num(r.get("current_vis")) or _num(r.get("target_vis")) or price
+        full_cost = _full_unit_cost(r, vis=vis)
+        ratio = (vis / full_cost) if full_cost else 0.0
+        weak = (int(_num(r.get("orders")) or 0) <= 0 and _num(r.get("v_proj")) <= 0)
+        allow_exc = allow_below and overprice_gate > 0 and ratio >= overprice_gate and weak
+        if allow_exc:
+            relaxed_cap = min(100.0, effective_cap + below_max_pp)
+            new_disc = round(min(tgt, relaxed_cap), 1)
+            if new_disc <= effective_cap + 1e-9:
+                continue
+            r["target_discount"] = new_disc
+            if price > 0:
+                r["target_vis"] = round(price * (1 - new_disc / 100), 2)
+            r["delta_discount"] = round(new_disc - cur, 1)
+            if all(k in r for k in ("comm_rate", "logistics_unit", "storage_unit",
+                                    "other_unit", "net_cost")):
+                r["margin_pct_at_target"] = _margin_pct(r["target_vis"], r)
+            r["promo_cap_applied"] = True
+            r["promo_plan_below_applied"] = True
+            reason = (r.get("reason") or "").rstrip(".")
+            note = (f"план акции WB {cap:.1f}%: скидка углублена до {new_disc:.1f}% "
+                    f"(T-95, дорого {ratio:.1f}× полной себестоимости, слабый спрос, лимит +{below_max_pp:.1f} п.п.; риск потери участия в акции)")
+            r["reason"] = ((reason + ". ") if reason else "") + note
+            continue
+
         new_disc = round(effective_cap, 1)
         r["target_discount"] = new_disc
         if price > 0:
@@ -2649,7 +2699,7 @@ def promo_plan_apply(rows: list, plan_map: dict, s: dict) -> int:
             r["status"] = "suggested"
             reason = (r.get("reason") or "").rstrip(".")
             note = (f"потолок акции WB: скидка ограничена планом WB "
-                    f"{new_disc:.1f}%")
+                    f"{new_disc:.1f}% (углубить ниже плана нельзя; повысить цену можно)")
             r["reason"] = ((reason + ". ") if reason else "") + note
     return sum(1 for r in rows if r.get("promo_cap_applied"))
 
@@ -2891,6 +2941,54 @@ def _valued_item_reason(f: dict, rating_scale: float, value_scale: float) -> str
         else:
             parts.append("высокая ценность")
     return "ценный товар (" + "; ".join(parts) + ") — скидку не увеличиваем"
+
+
+def _overprice_pressure(f: dict, s: dict, rating_scale: float, value_scale: float) -> Optional[dict]:
+    """T-95: переоценённый товар без спроса — value-protection не должен залипать.
+
+    Срабатывает, когда витрина/себестоимость >= overprice_ratio_gate, при этом
+    продаж/заказов мало и/или товар мёртвый/без спроса. Возвращает контекст для
+    мягкого LOWER до целевой маржи (overprice_target_margin_pct), но не ниже пола.
+    """
+    gate = _num(s.get("overprice_ratio_gate"), 10.0)
+    if gate <= 0:
+        return None
+    price = _num(f.get("price")) or _num(f.get("current_vis"))
+    full_cost = _full_unit_cost(f, vis=price)
+    if price <= 0 or full_cost is None or full_cost <= 0:
+        return None
+    ratio = price / full_cost
+    if ratio < gate - 1e-9:
+        return None
+
+    stock = _num(f.get("stock"))
+    orders = int(_num(f.get("orders")) or 0)
+    views = int(_num(f.get("views")) or 0)
+    v_proj = _num(f.get("v_proj"))
+    adds = int(_num(f.get("adds")) or 0)
+    last_sale = _num(f.get("last_sale_days_ago"))
+    dead_days = _effective_dead_stock_days(f, s)
+    weak_demand = (orders <= 0 and views < 50) or (v_proj <= 0 and last_sale >= dead_days)
+    # Если товар реально горячий — не давим. Нужен именно «дорого и не берут».
+    hot = bool(_demand_hot(f, s, _num(f.get("doc"))))
+    if hot or not weak_demand:
+        return None
+    if stock is not None and stock <= 0:
+        return None
+
+    target_margin = _num(s.get("overprice_target_margin_pct"), 40.0)
+    target_margin = max(target_margin, _num(s.get("deposit_annual_pct"), 20.0) * 2)
+    return {
+        "ratio": ratio,
+        "gate": gate,
+        "target_margin_pct": target_margin,
+        "dead_days": dead_days,
+        "orders": orders,
+        "views": views,
+        "adds": adds,
+        "rating_scale": rating_scale,
+        "value_scale": value_scale,
+    }
 
 
 def _effective_dead_stock_days(f: dict, s: dict) -> float:
@@ -3177,6 +3275,7 @@ def _decide(f: dict, s: dict) -> dict:
     value_scale = _value_discount_scale(f.get("value"), f.get("net_cost"), s)
     # Оба фактора «ценного товара» объединяются в один множитель снижения.
     item_scale = rating_scale * value_scale
+    overprice = _overprice_pressure(f, s, rating_scale, value_scale)
 
     if use_inv and stock is None:
         base.update(action="SKIP", status="skipped_no_stock",
@@ -3272,7 +3371,7 @@ def _decide(f: dict, s: dict) -> dict:
         dead_days = _effective_dead_stock_days(f, s)
         base["dead_stock_days"] = round(dead_days, 1)
         if f["last_sale_days_ago"] >= dead_days:
-            if item_scale <= 0.01:
+            if item_scale <= 0.01 and not overprice:
                 return _mandatory_step(
                     base, f, s, "LOWER",
                     _valued_item_reason(f, rating_scale, value_scale),
@@ -3293,6 +3392,10 @@ def _decide(f: dict, s: dict) -> dict:
             reason = (f"мёртвый запас: продаж нет {f['last_sale_days_ago']} дн. "
                       f"(порог {dead_days:.0f} дн. для цены {price:.0f} ₽), "
                       f"остаток {stock} шт")
+            if overprice:
+                reason += (f" · T-95: цена {overprice['ratio']:.1f}× полной себестоимости "
+                           f"(закупка+комиссия+логистика+хранение+удержания) при слабом спросе, "
+                           f"цель маржа ≥{overprice['target_margin_pct']:.0f}%")
             if floor_val > cur_vis + 1e-9:
                 # пол выше витрины: снижать некуда (уже торгуем в убыток) —
                 # обязательный шаг развернётся в RAISE, объясняем это в причине
@@ -3412,10 +3515,26 @@ def _decide(f: dict, s: dict) -> dict:
             base, f, s, "RAISE", f"дефицит (DOC={doc:.0f} дн., товар докупаемый) — темп важнее")
 
     if doc >= doc_high:
-        if item_scale <= 0.01:
+        if item_scale <= 0.01 and not overprice:
             return _mandatory_step(
                 base, f, s, "LOWER",
                 _valued_item_reason(f, rating_scale, value_scale))
+        if overprice:
+            op_target = _target_vis_for_margin(f, overprice["target_margin_pct"])
+            if op_target is not None and op_target > 0:
+                target_vis = max(_num(floor), min(cur_vis, op_target),
+                                 price * (1 - max_disc_item / 100))
+                target_vis = min(target_vis, cur_vis)
+                new_disc = (1 - target_vis / price) * 100 if price > 0 else cur_disc
+                if new_disc - cur_disc >= _num(s["min_delta_pp"]):
+                    base.update(action="LOWER", status="suggested",
+                                reason=f"перезапас (DOC={doc:.0f} дн.) · T-95: цена "
+                                       f"{overprice['ratio']:.1f}× полной себестоимости при слабом спросе, "
+                                       f"цель маржа ≥{overprice['target_margin_pct']:.0f}%",
+                                target_discount=round(_clamp(new_disc, 0, 100), 1),
+                                target_vis=round(target_vis, 2),
+                                margin_pct_at_target=_margin_pct(target_vis, f))
+                    return base
         k = 0.5
         if use_orders and conv < 1.0:
             k *= 0.8
@@ -3754,6 +3873,43 @@ def _margin_pct(target_vis: float, f: dict) -> Optional[float]:
     unit = (target_vis * (1 - f["comm_rate"])
             - f["logistics_unit"] - f["storage_unit"] - f["other_unit"] - f["net_cost"])
     return round(unit / target_vis * 100, 1)
+
+
+def _full_unit_cost(f: dict, vis: Optional[float] = None) -> Optional[float]:
+    """T-95: полная себестоимость единицы = себестоимость + все расходы МП.
+
+    Включает: net_cost (закупка/себестоимость каталога), логистика, хранение,
+    прочие удержания/штрафы (other_unit), комиссия МП от цены продажи.
+    Если vis не задан, берётся current_vis/target_vis/price.
+    """
+    comm = f.get("comm_rate")
+    if comm is None:
+        return None
+    if vis is None:
+        vis = _num(f.get("current_vis")) or _num(f.get("target_vis")) or _num(f.get("price"))
+    vis = _num(vis)
+    fixed = (_num(f.get("net_cost"))
+             + _num(f.get("logistics_unit"))
+             + _num(f.get("storage_unit"))
+             + _num(f.get("other_unit")))
+    total = fixed + vis * _num(comm)
+    return total if total > 0 else None
+
+
+def _target_vis_for_margin(f: dict, target_margin_pct: float) -> Optional[float]:
+    """Витринная цена, дающая целевую маржу %, или None если недостижима."""
+    comm = f.get("comm_rate")
+    if comm is None:
+        return None
+    denom = (1 - _num(comm) - _num(target_margin_pct) / 100.0)
+    if denom <= 0.01:
+        return None
+    costs = (_num(f.get("logistics_unit"))
+             + _num(f.get("storage_unit"))
+             + _num(f.get("other_unit"))
+             + _num(f.get("net_cost")))
+    vis = costs / denom
+    return vis if vis > 0 else None
 
 
 def _recent_applied(db: Session, cooldown_days: int,

@@ -2244,6 +2244,27 @@ def test_promo_plan_apply_sets_info_defaults():
     assert rows[0]["promo_cap_applied"] is False
 
 
+def test_promo_plan_apply_t95_allows_below_plan_for_unprofitable_overprice():
+    rows = [_plan_row(cur=3.0, tgt=10.0)]
+    # Полная себестоимость = закупка + комиссия*цена + логистика + хранение + удержания.
+    rows[0].update({
+        "orders": 0, "v_proj": 0.0, "current_vis": 1500.0,
+        "net_cost": 50.0, "comm_rate": 0.0, "logistics_unit": 0.0,
+        "storage_unit": 0.0, "other_unit": 0.0,
+    })
+    s = merge_settings({
+        "promo_enabled": True,
+        "promo_plan_allow_below_unprofitable": True,
+        "promo_plan_below_max_pp": 3.0,
+        "overprice_ratio_gate": 10.0,
+    })
+    n = promo_plan_apply(rows, {"555": 7.0}, s)
+    assert n == 1
+    assert rows[0]["target_discount"] == 10.0
+    assert rows[0]["promo_plan_below_applied"] is True
+    assert "риск потери участия" in rows[0]["reason"]
+
+
 def _regular_promo_row(promo_id=9001, name="ЛЕТО", plan_for=()):
     """Активная regular-акция + строки номенклатуры (nm_id, plan_discount)."""
     now = datetime.utcnow()
