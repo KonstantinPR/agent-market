@@ -887,20 +887,29 @@ assert.ok(jsSrc.includes("Все рекомендации в кулдауне"),
   assert.strictEqual(JSON.stringify(pricingHeadersJs.slice(0, 3).map((h) => h.k)),
     JSON.stringify(["article", "nm_id", "_excl"]),
     "чекбокс стоит сразу после «Артикул WB»");
-  assert.ok(!jsSrc.includes("th.dataset.nosort"),
-    "чекбокс можно перетаскивать вместе с другими колонками");
+  assert.ok(pricingHeadersJs[0].pinned && pricingHeadersJs[1].pinned &&
+            pricingExcludeHeader.pinned,
+    "артикул, артикул WB и чекбокс закреплены по умолчанию");
+  assert.ok(jsSrc.includes("if (pin0.includes(k))"),
+    "закреплённые колонки не получают ручку перетаскивания");
   const pxCols = colsJson.tabs.pricing.modes.default.columns;
   assert.strictEqual(pxCols[pxCols.findIndex((c) => c.k === "nm_id") + 1].k, "_excl",
     "в columns.json колонка исключения идёт после nm_id");
   assert.ok(colsJson.tabs.pricing.groups[0].keys.includes("_excl"),
     "колонка исключения входит в группу «Товар» — drag разрешён");
   // Старые сохранения «Вида таблицы» не знают про _excl: миграция ставит его
-  // после nm_id, а не в конец таблицы.
-  sandbox.localStorage.setItem("pricingCols_default",
-    JSON.stringify({ order: ["nm_id", "article", "target_discount"], _excl: true }));
+  // после nm_id и добавляет к уже закреплённым артикулам.
+  sandbox.localStorage.setItem("pricingCols_default", JSON.stringify({
+    order: ["nm_id", "article", "target_discount"],
+    pin: ["article", "nm_id"],
+    _excl: true,
+  }));
   assert.strictEqual(
     JSON.stringify(sandbox.colViewHeaders("pricing", pricingHeadersJs).slice(0, 3).map((h) => h.k)),
     JSON.stringify(["nm_id", "_excl", "article"]), "миграция порядка старых сохранений");
+  assert.strictEqual(JSON.stringify(sandbox.colViewState("pricing").pin),
+    JSON.stringify(["article", "nm_id", "_excl"]),
+    "чекбокс добавляется к закреплённым «Артикул»/«Артикул WB»");
   sandbox.localStorage.removeItem("pricingCols_default");
   assert.strictEqual(pricingExcludedKey({ article: " abC " }), "ABC",
     "ключ исключения — верхний регистр артикула");

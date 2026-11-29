@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "225";
+const UI_VERSION = "226";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -2903,11 +2903,22 @@ function colViewState(tab, modeHint) {
     saved.status_label = saved.status;
     delete saved.status;
   }
+  const modeNow = modeHint || ((_COLVIEWS[tab] && _COLVIEWS[tab].mode)
+    ? _COLVIEWS[tab].mode() : "default");
   const st = {};
   for (const o of set.optional) st[o.k] = (o.k in saved) ? !!saved[o.k] : !!o.def;
   st.pin = Array.isArray(saved.pin)
     ? saved.pin.filter((k) => set.headers.some((h) => h.k === k))
     : set.headers.filter((h) => h.pinned).map((h) => h.k);
+  // У пользователей, которые уже закрепили «Артикул»/«Артикул WB», новый
+  // чекбокс тоже должен быть закреплён — иначе он уезжает при горизонтальном
+  // скролле, а остальные две колонки остаются на месте.
+  if (tab === "pricing" && modeNow === "default" && Array.isArray(saved.pin) &&
+      (saved.pin.includes("article") || saved.pin.includes("nm_id")) &&
+      !st.pin.includes("_excl")) {
+    const after = st.pin.indexOf("nm_id");
+    st.pin.splice(after >= 0 ? after + 1 : st.pin.length, 0, "_excl");
+  }
   st.order = Array.isArray(saved.order)
     ? saved.order.filter((k) => set.headers.some((h) => h.k === k))
     : [];
@@ -2915,8 +2926,6 @@ function colViewState(tab, modeHint) {
   for (const h of set.headers) if (!st.order.includes(h.k)) st.order.push(h.k);
   // Миграция: чекбокс исключения добавлен в автопилот WB после «Артикул WB».
   // У старых сохранений его нет в order — без этого он оказался бы в хвосте.
-  const modeNow = modeHint || ((_COLVIEWS[tab] && _COLVIEWS[tab].mode)
-    ? _COLVIEWS[tab].mode() : "default");
   if (tab === "pricing" && modeNow === "default" && !hadExcl) {
     const at = st.order.indexOf("_excl");
     if (at >= 0) st.order.splice(at, 1);
@@ -11899,7 +11908,7 @@ function profitCell(v, r) {
 // после «Артикул WB», участвует в «Виде таблицы» (скрытие/перетаскивание) и
 // не попадает в экспорт, потому что её нет в Excel-словаре.
 const pricingExcludeHeader = {
-  k: "_excl", label: "", noSort: true, tdCls: "pricing-exclude-col",
+  k: "_excl", label: "", noSort: true, pinned: true, tdCls: "pricing-exclude-col",
   head: '<input type="checkbox" class="pricing-exclude-all" aria-label="Не применять в WB все отфильтрованные строки" title="Не применять в WB все отфильтрованные строки">',
   render: (v, r) => {
     const k = pricingExcludedKey(r);
@@ -11913,8 +11922,8 @@ const pricingExcludeHeader = {
 };
 
 const pricingHeaders = [
-  { k: "article", label: "Артикул", render: cellFmts.text , tip: "Артикул каталога в верхнем регистре. В расчёт попадают только товары с карточкой WB (есть nmID) и с хоть каким-то сигналом жизни."},
-  { k: "nm_id", label: "Артикул WB", render: cellFmts.text , tip: "Код номенклатуры WB. Именно по нему автопилот меняет скидку через WB API; базовая цена не трогается."},
+  { k: "article", label: "Артикул", render: cellFmts.text , pinned: true, tip: "Артикул каталога в верхнем регистре. В расчёт попадают только товары с карточкой WB (есть nmID) и с хоть каким-то сигналом жизни."},
+  { k: "nm_id", label: "Артикул WB", render: cellFmts.text , pinned: true, tip: "Код номенклатуры WB. Именно по нему автопилот меняет скидку через WB API; базовая цена не трогается."},
   pricingExcludeHeader,
   { k: "target_discount", label: "Целевая скидка, %", num: true, render: targetDiscCell , tip: "Рекомендуемая скидка по правилам R1-R10: зависит от покрытия остатка (DOC), спроса, конверсии, рейтинга и рентабельности. Ограничена ценой безубыточности и потолком скидки."},
   { k: "current_discount", label: "Скидка сейчас, %", num: true, render: (v) => v == null ? "—" : fmt(v) + "%" , tip: "Текущая скидка в карточке WB (поле discount из прайса). Если скидка не задана, берётся из расчёта цены со скидкой."},
