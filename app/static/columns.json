@@ -3629,6 +3629,11 @@
        "def": true
       },
       {
+       "k": "_excl",
+       "label": "Не применять в WB",
+       "def": true
+      },
+      {
        "k": "target_discount",
        "label": "Целевая скидка, %",
        "def": true
@@ -4196,6 +4201,7 @@
       "keys": [
        "article",
        "nm_id",
+       "_excl",
        "name",
        "supplier",
        "feedback_rating",

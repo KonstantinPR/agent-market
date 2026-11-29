@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "224";
+const UI_VERSION = "225";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -511,8 +511,7 @@ function tableHeadHtml(headers, sort, filters, footers) {
     // её заголовок не сортируется и может содержать готовый HTML (head).
     const sortCls = c.noSort ? "" : (c.num ? "num sortable" : "sortable");
     h += '<th data-k="' + c.k + '" class="' + (sortCls ? sortCls + " " : "") + (c.tdCls || "") +
-      '"' + (c.noSort ? ' data-nosort="1"' : "") + tip +
-      (c.tip || c.noSort ? "" : ' title="Сортировать"') + ">" +
+      '"' + tip + (c.tip || c.noSort ? "" : ' title="Сортировать"') + ">" +
       (c.head != null ? c.head : c.label + arrow) + "</th>";
   }
   h += "</tr>";
@@ -1031,8 +1030,6 @@ function _initHeaderColumnDrag(container) {
       const pin0 = st0.pin || [];
       container.querySelectorAll("thead tr:not(.filter-row):not(.totals-row) th[data-k]").forEach((th) => {
         const k = th.dataset.k;
-        // Служебные колонки с готовым HTML в шапке (чекбоксы) не перетаскиваем.
-        if (th.dataset.nosort) return;
         let grip = th.querySelector ? th.querySelector(".th-grip") : null;
         if (pin0.includes(k)) {
           if (grip && typeof grip.remove === "function") grip.remove();
@@ -1054,7 +1051,7 @@ function _initHeaderColumnDrag(container) {
     let dragKey = null;
     container.addEventListener("dragstart", (ev) => {
       const th = ev.target && ev.target.closest ? ev.target.closest("thead th[data-k]") : null;
-      if (!th || th.dataset.nosort) return;
+      if (!th) return;
       // Нативный drag стартует только с ручки — иначе нельзя выделить текст.
       if (!ev.target.closest || !ev.target.closest(".th-grip")) return;
       const tr = th.parentElement;
@@ -1074,7 +1071,7 @@ function _initHeaderColumnDrag(container) {
     }, true);
     container.addEventListener("dragover", (ev) => {
       const th = ev.target && ev.target.closest ? ev.target.closest("thead th[data-k]") : null;
-      if (!th || !dragKey || th.dataset.nosort) return;
+      if (!th || !dragKey) return;
       const tr = th.parentElement;
       if (tr && (tr.classList.contains("filter-row") || tr.classList.contains("totals-row"))) return;
       const tab = _colviewTabForContainer(container);
@@ -1109,7 +1106,7 @@ function _initHeaderColumnDrag(container) {
     }, true);
     container.addEventListener("drop", (ev) => {
       const th = ev.target && ev.target.closest ? ev.target.closest("thead th[data-k]") : null;
-      if (!th || !dragKey || th.dataset.nosort) return;
+      if (!th || !dragKey) return;
       const tr = th.parentElement;
       if (tr && (tr.classList.contains("filter-row") || tr.classList.contains("totals-row"))) return;
       const tab = _colviewTabForContainer(container);
@@ -2914,7 +2911,18 @@ function colViewState(tab, modeHint) {
   st.order = Array.isArray(saved.order)
     ? saved.order.filter((k) => set.headers.some((h) => h.k === k))
     : [];
+  const hadExcl = Array.isArray(saved.order) && saved.order.includes("_excl");
   for (const h of set.headers) if (!st.order.includes(h.k)) st.order.push(h.k);
+  // Миграция: чекбокс исключения добавлен в автопилот WB после «Артикул WB».
+  // У старых сохранений его нет в order — без этого он оказался бы в хвосте.
+  const modeNow = modeHint || ((_COLVIEWS[tab] && _COLVIEWS[tab].mode)
+    ? _COLVIEWS[tab].mode() : "default");
+  if (tab === "pricing" && modeNow === "default" && !hadExcl) {
+    const at = st.order.indexOf("_excl");
+    if (at >= 0) st.order.splice(at, 1);
+    const after = st.order.indexOf("nm_id");
+    st.order.splice(after >= 0 ? after + 1 : 1, 0, "_excl");
+  }
   return st;
 }
 function colViewPinKeys(tab) {
@@ -11887,9 +11895,9 @@ function profitCell(v, r) {
   return fmtMoney(n) + (isFinite(p) && p ? " <span style='opacity:.65'>· " + fmt(p) + "%</span>" : "");
 }
 
-// Исключение строки из отправки в WB. Добавляется после «Вида таблицы»:
-// служебную колонку нельзя скрыть/переставить, она не попадает в экспорт
-// (как кнопка «Строки» в документах склада).
+// Исключение строки из отправки в WB. Обычная колонка таблицы: стоит сразу
+// после «Артикул WB», участвует в «Виде таблицы» (скрытие/перетаскивание) и
+// не попадает в экспорт, потому что её нет в Excel-словаре.
 const pricingExcludeHeader = {
   k: "_excl", label: "", noSort: true, tdCls: "pricing-exclude-col",
   head: '<input type="checkbox" class="pricing-exclude-all" aria-label="Не применять в WB все отфильтрованные строки" title="Не применять в WB все отфильтрованные строки">',
@@ -11907,6 +11915,7 @@ const pricingExcludeHeader = {
 const pricingHeaders = [
   { k: "article", label: "Артикул", render: cellFmts.text , tip: "Артикул каталога в верхнем регистре. В расчёт попадают только товары с карточкой WB (есть nmID) и с хоть каким-то сигналом жизни."},
   { k: "nm_id", label: "Артикул WB", render: cellFmts.text , tip: "Код номенклатуры WB. Именно по нему автопилот меняет скидку через WB API; базовая цена не трогается."},
+  pricingExcludeHeader,
   { k: "target_discount", label: "Целевая скидка, %", num: true, render: targetDiscCell , tip: "Рекомендуемая скидка по правилам R1-R10: зависит от покрытия остатка (DOC), спроса, конверсии, рейтинга и рентабельности. Ограничена ценой безубыточности и потолком скидки."},
   { k: "current_discount", label: "Скидка сейчас, %", num: true, render: (v) => v == null ? "—" : fmt(v) + "%" , tip: "Текущая скидка в карточке WB (поле discount из прайса). Если скидка не задана, берётся из расчёта цены со скидкой."},
   { k: "delta_discount", label: "Дельта скидки", num: true, render: deltaDiscCell , tip: "Целевая минус текущая, п.п.: плюс = автопилот хочет увеличить скидку (снизить цену), минус = поднять цену. Пусто, если решения нет."},
@@ -13865,8 +13874,7 @@ async function renderPricing(apply, applyNote) {
     // сами, иначе кнопка «Применить» останется от предыдущего расчёта.
     _pricingRows = rows;
     const tableBox = $("#pricingTable");
-    const headers = colViewHeaders("pricing", pricingActiveHeaders()).concat([pricingExcludeHeader]);
-    pagedTable(tableBox, headers, rows, null, null, colViewPinKeys("pricing"), {
+    pagedTable(tableBox, colViewHeaders("pricing", pricingActiveHeaders()), rows, null, null, colViewPinKeys("pricing"), {
       footersFn: pricingFooters,
       emptyText: pricingEmptyText(rows, hiddenPassive, hidePassive,
         artsEmptyReason(qRaw, data.articles), pricingCostOnly),
