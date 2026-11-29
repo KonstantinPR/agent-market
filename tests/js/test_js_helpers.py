@@ -863,8 +863,8 @@ assert.ok(/st\.emptyText = opts\.emptyText/.test(jsSrc),
 // а результат применения не теряется при перерисовке.
 assert.ok(/function pricingApplyable\(/.test(jsSrc),
   "есть helper pricingApplyable: решение + не кулдаун");
-assert.ok((jsSrc.match(/filter\(pricingApplyable\)/g) || []).length >= 4,
-  "счётчик «решений», кнопка и apply-функции фильтруют по pricingApplyable");
+assert.ok((jsSrc.match(/filter\(pricingCanApply\)|filter\(pricingApplyable\)/g) || []).length >= 4,
+  "счётчик «решений», кнопка и apply-функции фильтруют по применимости с исключениями");
 assert.ok((jsSrc.match(/\(applyNote \? applyNote \+ " · " : ""\)/g) || []).length === 2,
   "результат применения выводится первым в сводке WB и Ozon");
 assert.ok(/async function renderPricing\(apply, applyNote\)/.test(jsSrc) &&
@@ -874,6 +874,54 @@ assert.strictEqual((jsSrc.match(/renderPricing\(false, j\.note \|\| ""\)/g) || [
   "applyPricing/applyPricingOzon передают note в перерисовку");
 assert.ok(jsSrc.includes("Все рекомендации в кулдауне"),
   "кнопка «Применить» объясняет, что все строки в кулдауне");
+
+// Чекбоксы исключения из WB-применения: состояние хранится по артикулу и
+// переживает фильтрацию/пересчёт; Ozon и строки в кулдауне не затрагиваются.
+{
+  const { pricingExcludedKey, pricingIsExcluded, pricingSetExcluded,
+          pricingSetExcludedAll, pricingCanApply, pricingWbRows,
+          pricingExcludedCount, pricingSyncExcludeUi } = sandbox;
+  const pricingExcludeHeader = vm.runInContext("pricingExcludeHeader", sandbox);
+  sandbox.localStorage.setItem("pricing-mp", "wb");
+  assert.strictEqual(pricingExcludedKey({ article: " abC " }), "ABC",
+    "ключ исключения — верхний регистр артикула");
+  assert.strictEqual(pricingExcludedKey({ article: "", nm_id: 123 }), "123",
+    "без артикула берём nmID");
+  const xRows = [
+    { article: "X1", action: "LOWER", status: "suggested" },
+    { article: "X2", action: "RAISE", status: "suggested" },
+    { article: "X3", action: "HALVE", status: "skipped_cooldown" },
+  ];
+  pricingSetExcludedAll(xRows, false);
+  assert.strictEqual(pricingIsExcluded(xRows[0]), false, "по умолчанию строка не исключена");
+  pricingSetExcluded(xRows[0], true);
+  assert.strictEqual(pricingIsExcluded({ article: "x1" }), true,
+    "исключение сохраняется по артикулу после пересчёта");
+  assert.strictEqual(pricingCanApply(xRows[0]), false, "исключённая строка не применима");
+  assert.strictEqual(pricingCanApply(xRows[1]), true, "остальные строки применимы");
+  assert.strictEqual(pricingExcludedCount(xRows), 1, "счётчик исключённых решений");
+  assert.deepStrictEqual(pricingWbRows(xRows).map((r) => r.article), ["X2", "X3"],
+    "WB-запросы не получают исключённый артикул");
+  const cell = pricingExcludeHeader.render(null, xRows[0]);
+  assert.ok(cell.includes('data-excl-key="X1"') && cell.includes("checked"),
+    "ячейка чекбокса отражает сохранённое исключение");
+  const allBox = el(), rowBox = el();
+  rowBox.dataset.exclKey = "X1";
+  const box = el();
+  box.querySelector = () => allBox;
+  box.querySelectorAll = () => [rowBox];
+  pricingSyncExcludeUi(box, xRows);
+  assert.strictEqual(allBox.checked, false, "шапка не отмечена, если исключена не каждая строка");
+  assert.strictEqual(allBox.indeterminate, true, "шапка неопределена при частичном выборе");
+  assert.strictEqual(rowBox.checked, true, "чекбокс строки синхронизирован с хранилищем");
+  pricingSetExcludedAll(xRows, true);
+  pricingSyncExcludeUi(box, xRows);
+  assert.strictEqual(allBox.checked, true, "шапка отмечает все отфильтрованные строки");
+  pricingSetExcludedAll(xRows, false);
+  pricingSyncExcludeUi(box, xRows);
+  assert.strictEqual(allBox.checked, false, "снятие шапки очищает исключения");
+  assert.strictEqual(pricingIsExcluded(xRows[0]), false, "исключение снято");
+}
 
 // Обзор: сравнение за периоды на графиках «Динамика» и «Доход по МП».
 assert.ok(htmlSrc.includes('id="btnDashCompare"') && htmlSrc.includes('id="dashComparePanel"'),

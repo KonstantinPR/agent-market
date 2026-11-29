@@ -764,6 +764,9 @@ th.sortable:hover { background: #f6f8fa; }
 .filter-cell input.filter-inp::placeholder { color: #aab; }
 .filter-empty td { text-align: center; color: #888; padding: 16px; font-size: 13px; }
 td.num, th.num { text-align: right; }
+/* Автопилот цен: чекбокс «не применять в WB» — отдельная служебная колонка. */
+th.pricing-exclude-col, td.pricing-exclude-col { text-align: center; padding-left: 6px; padding-right: 6px; }
+th.pricing-exclude-col input, td.pricing-exclude-col input { cursor: pointer; vertical-align: middle; }
 .pos { color: #1a7f37; font-weight: 600; }
 .neg { color: #cf222e; font-weight: 600; }
 /* Подсветка пересечения под курсором в таблицах: строка — чистый CSS,

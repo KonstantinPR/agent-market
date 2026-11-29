@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "223";
+const UI_VERSION = "224";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -507,8 +507,13 @@ function tableHeadHtml(headers, sort, filters, footers) {
     let arrow = "";
     if (sort && sort.k === c.k) arrow = sort.dir === "asc" ? " \u25B2" : " \u25BC";
     const tip = c.tip ? ' data-tip="' + escapeHtml(c.tip) + '"' : "";
-    h += '<th data-k="' + c.k + '" class="' + (c.num ? "num sortable" : "sortable") +
-      '"' + tip + (c.tip ? "" : ' title="Сортировать"') + ">" + c.label + arrow + "</th>";
+    // noSort — служебная колонка (например, чекбокс исключения из применения):
+    // её заголовок не сортируется и может содержать готовый HTML (head).
+    const sortCls = c.noSort ? "" : (c.num ? "num sortable" : "sortable");
+    h += '<th data-k="' + c.k + '" class="' + (sortCls ? sortCls + " " : "") + (c.tdCls || "") +
+      '"' + (c.noSort ? ' data-nosort="1"' : "") + tip +
+      (c.tip || c.noSort ? "" : ' title="Сортировать"') + ">" +
+      (c.head != null ? c.head : c.label + arrow) + "</th>";
   }
   h += "</tr>";
   if (filters) {
@@ -904,6 +909,8 @@ function pagedTable(container, headers, rows, footers, pagerSel, pinned, opts) {
       // Выделяли текст заголовка — не сортируем (и не теряем выделение).
       if (textSelected()) return;
       const k = th.dataset.k;
+      const hd = container._pt.headers.find((x) => x.k === k);
+      if (hd && hd.noSort) return;
       const s = container._pt.sort;
       if (s && s.k === k) {
         s.dir = s.dir === "asc" ? "desc" : "asc";
@@ -1024,6 +1031,8 @@ function _initHeaderColumnDrag(container) {
       const pin0 = st0.pin || [];
       container.querySelectorAll("thead tr:not(.filter-row):not(.totals-row) th[data-k]").forEach((th) => {
         const k = th.dataset.k;
+        // Служебные колонки с готовым HTML в шапке (чекбоксы) не перетаскиваем.
+        if (th.dataset.nosort) return;
         let grip = th.querySelector ? th.querySelector(".th-grip") : null;
         if (pin0.includes(k)) {
           if (grip && typeof grip.remove === "function") grip.remove();
@@ -1045,7 +1054,7 @@ function _initHeaderColumnDrag(container) {
     let dragKey = null;
     container.addEventListener("dragstart", (ev) => {
       const th = ev.target && ev.target.closest ? ev.target.closest("thead th[data-k]") : null;
-      if (!th) return;
+      if (!th || th.dataset.nosort) return;
       // Нативный drag стартует только с ручки — иначе нельзя выделить текст.
       if (!ev.target.closest || !ev.target.closest(".th-grip")) return;
       const tr = th.parentElement;
@@ -1065,7 +1074,7 @@ function _initHeaderColumnDrag(container) {
     }, true);
     container.addEventListener("dragover", (ev) => {
       const th = ev.target && ev.target.closest ? ev.target.closest("thead th[data-k]") : null;
-      if (!th || !dragKey) return;
+      if (!th || !dragKey || th.dataset.nosort) return;
       const tr = th.parentElement;
       if (tr && (tr.classList.contains("filter-row") || tr.classList.contains("totals-row"))) return;
       const tab = _colviewTabForContainer(container);
@@ -1100,7 +1109,7 @@ function _initHeaderColumnDrag(container) {
     }, true);
     container.addEventListener("drop", (ev) => {
       const th = ev.target && ev.target.closest ? ev.target.closest("thead th[data-k]") : null;
-      if (!th || !dragKey) return;
+      if (!th || !dragKey || th.dataset.nosort) return;
       const tr = th.parentElement;
       if (tr && (tr.classList.contains("filter-row") || tr.classList.contains("totals-row"))) return;
       const tab = _colviewTabForContainer(container);
@@ -11878,6 +11887,23 @@ function profitCell(v, r) {
   return fmtMoney(n) + (isFinite(p) && p ? " <span style='opacity:.65'>· " + fmt(p) + "%</span>" : "");
 }
 
+// Исключение строки из отправки в WB. Добавляется после «Вида таблицы»:
+// служебную колонку нельзя скрыть/переставить, она не попадает в экспорт
+// (как кнопка «Строки» в документах склада).
+const pricingExcludeHeader = {
+  k: "_excl", label: "", noSort: true, tdCls: "pricing-exclude-col",
+  head: '<input type="checkbox" class="pricing-exclude-all" aria-label="Не применять в WB все отфильтрованные строки" title="Не применять в WB все отфильтрованные строки">',
+  render: (v, r) => {
+    const k = pricingExcludedKey(r);
+    if (!k) return "";
+    return '<input type="checkbox" class="pricing-exclude-row" data-excl-key="' +
+      escapeHtml(k) + '" aria-label="Не применять ' + escapeHtml(k) + ' в WB"' +
+      (pricingIsExcluded(r) ? " checked" : "") +
+      ' title="Если отмечено, строка не отправляется в WB при применении цен">';
+  },
+  tip: "Галочка = не отправлять артикул в WB. Действует на основное «Применить», минимальные цены и шаблон автоакций. Состояние сохраняется при фильтрации и пересчёте.",
+};
+
 const pricingHeaders = [
   { k: "article", label: "Артикул", render: cellFmts.text , tip: "Артикул каталога в верхнем регистре. В расчёт попадают только товары с карточкой WB (есть nmID) и с хоть каким-то сигналом жизни."},
   { k: "nm_id", label: "Артикул WB", render: cellFmts.text , tip: "Код номенклатуры WB. Именно по нему автопилот меняет скидку через WB API; базовая цена не трогается."},
@@ -12640,7 +12666,7 @@ async function exportMinpromoTemplate() {
   const msg = statusEl();
   await buildPricingSettings();
   const s = pricingWithDates(collectPricingSettings());
-  const rows = _pricingRows.filter((r) => r.minpromo_price != null && Number(r.minpromo_price) > 0 && Number(r.nm_id) > 0);
+  const rows = pricingWbRows(_pricingRows).filter((r) => r.minpromo_price != null && Number(r.minpromo_price) > 0 && Number(r.nm_id) > 0);
   if (!rows.length) { msg.textContent = "Нет товаров с рассчитанной минимальной ценой автоакций"; return; }
   const list = rows.slice(0, 5).map((r) => r.article).join(", ") + (rows.length > 5 ? "…" : "");
   const ok = confirm("Скачать шаблон автоакций WB для " + rows.length + " видимых товаров?\n(" + list + ")\n\n" +
@@ -13500,11 +13526,82 @@ function pricingApplyable(r) {
   return r.action === "RAISE" || r.action === "LOWER" || r.action === "HALVE";
 }
 
+// Чекбоксы исключения из WB-применения. Галочка означает «не отправлять эту
+// строку ни в один WB-запрос» (основное применение, минимальные цены, шаблон
+// минимальных цен автоакций). Состояние храним по артикулу — оно переживает
+// фильтрацию, перестановку колонок и пересчёт рекомендаций; Ozon не затрагиваем.
+const PRICING_EXCLUDE_KEY = "pricing-wb-excluded-articles";
+let _pricingExcluded = null;
+function pricingExcludedSet() {
+  if (_pricingExcluded) return _pricingExcluded;
+  let raw = [];
+  try {
+    const v = JSON.parse(localStorage.getItem(PRICING_EXCLUDE_KEY) || "[]");
+    if (Array.isArray(v)) raw = v;
+  } catch (e) { /* битый localStorage — начинаем с пустого списка */ }
+  _pricingExcluded = new Set(raw.map((x) => String(x)).filter(Boolean));
+  return _pricingExcluded;
+}
+function pricingExcludedSave() {
+  try {
+    localStorage.setItem(PRICING_EXCLUDE_KEY,
+      JSON.stringify(Array.from(pricingExcludedSet())));
+  } catch (e) { /* приватный режим — состояние живёт до перезагрузки */ }
+}
+function pricingExcludedKey(r) {
+  const v = r && (r.article || r.nm_id);
+  return v ? String(v).trim().toUpperCase() : "";
+}
+function pricingIsExcluded(r) {
+  const k = pricingExcludedKey(r);
+  return !!k && pricingExcludedSet().has(k);
+}
+function pricingCanApply(r) {
+  if (!pricingApplyable(r)) return false;
+  if (pricingMpCurrent() === "oz") return true;
+  return !pricingIsExcluded(r);
+}
+function pricingSetExcluded(r, yes) {
+  const k = pricingExcludedKey(r);
+  if (!k) return;
+  const set = pricingExcludedSet();
+  if (yes) set.add(k); else set.delete(k);
+  pricingExcludedSave();
+}
+function pricingSetExcludedAll(rows, yes) {
+  for (const r of rows || []) pricingSetExcluded(r, yes);
+}
+function pricingExcludedCount(rows) {
+  return (rows || []).filter((r) => pricingApplyable(r) && pricingIsExcluded(r)).length;
+}
+function pricingWbRows(rows) {
+  return (rows || []).filter((r) => !pricingIsExcluded(r));
+}
+
+// Синхронизация чекбоксов после каждой перерисовки таблицы (в том числе при
+// фильтрации): галочки берутся из хранилища, а не из текущего набора строк.
+function pricingSyncExcludeUi(container, rows) {
+  if (!container || pricingMpCurrent() === "oz") return;
+  const all = container.querySelector("input.pricing-exclude-all");
+  const list = rows || [];
+  if (all) {
+    const keys = list.map(pricingExcludedKey).filter(Boolean);
+    const on = keys.filter((k) => pricingExcludedSet().has(k)).length;
+    all.checked = keys.length > 0 && on === keys.length;
+    all.indeterminate = on > 0 && on < keys.length;
+    all.title = "Не применять в WB все отфильтрованные строки (" + fmt(keys.length) +
+      ") — галочка означает исключение из отправки";
+  }
+  container.querySelectorAll("input.pricing-exclude-row").forEach((box) => {
+    box.checked = pricingExcludedSet().has(box.dataset.exclKey || "");
+  });
+}
+
 function refreshApplyButton() {
   const btn = $("#pricingApply");
   if (!btn) return;
   const oz = pricingMpCurrent() === "oz";
-  const actives = _pricingRows.filter(pricingApplyable);
+  const actives = _pricingRows.filter(pricingCanApply);
   const inCooldown = _pricingRows.filter((r) => r.status === "skipped_cooldown").length;
   const canApply = actives.length > 0;
   btn.disabled = !canApply;
@@ -13710,15 +13807,19 @@ async function renderPricing(apply, applyNote) {
     // Сводка пересчитывается по видимым (отфильтрованным по колонкам) строкам —
     // onFilter в pagedTable вызывает её при каждой фильтрации.
     const updateSummary = (visible) => {
-      // «Решений» = строки, которые действительно уйдут в WB (не кулдаун).
-      const actionable = visible.filter(pricingApplyable).length;
+      // «Решений» = строки, которые действительно уйдут в WB (не кулдаун,
+      // не исключены чекбоксом).
+      const actionable = visible.filter(pricingCanApply).length;
+      const excluded = pricingExcludedCount(visible);
       const underCooldown = visible.filter((r) => r.status === "skipped_cooldown").length;
       // Результат только что выполненного применения — первым: в хвосте строки
       // состояния его обрезает HEADER_MSG_MAX (T-64).
       let summary = (applyNote ? applyNote + " · " : "") + "Товаров: " + fmt(visible.length);
       if (allRows.length !== visible.length) summary += " из " + fmt(allRows.length);
       summary += ", решений: " + fmt(actionable);
-      // Кулдаун — сразу после «решений»: в хвосте строки его обрезает HEADER_MSG_MAX.
+      // Исключённые и кулдаун — сразу после «решений»: в хвосте строки
+      // состояния их обрезает HEADER_MSG_MAX.
+      if (excluded) summary += ", исключено: " + fmt(excluded);
       if (underCooldown) summary += ", в кулдауне: " + fmt(underCooldown);
       if (hidePassive && hiddenPassive > 0) summary += ", скрыто «держать»/«пропустить»: " + fmt(hiddenPassive);
       // T-81: сколько товаров без себестоимости и у скольких она оценена.
@@ -13760,12 +13861,44 @@ async function renderPricing(apply, applyNote) {
     await refreshPricingLastApply("wb");
     renderPricingCostWarn(data);
     updateSummary(rows);
-    pagedTable($("#pricingTable"), colViewHeaders("pricing", pricingActiveHeaders()), rows, null, null, colViewPinKeys("pricing"), {
+    // pagedTable не вызывает onFilter на пустом наборе — сбрасываем строки
+    // сами, иначе кнопка «Применить» останется от предыдущего расчёта.
+    _pricingRows = rows;
+    const tableBox = $("#pricingTable");
+    const headers = colViewHeaders("pricing", pricingActiveHeaders()).concat([pricingExcludeHeader]);
+    pagedTable(tableBox, headers, rows, null, null, colViewPinKeys("pricing"), {
       footersFn: pricingFooters,
       emptyText: pricingEmptyText(rows, hiddenPassive, hidePassive,
         artsEmptyReason(qRaw, data.articles), pricingCostOnly),
-      onFilter: (visible) => { _pricingRows = visible; updateSummary(visible); refreshApplyButton(); },
+      onFilter: (visible) => {
+        _pricingRows = visible;
+        updateSummary(visible);
+        refreshApplyButton();
+        pricingSyncExcludeUi(tableBox, visible);
+      },
     });
+    // Делегируем на контейнер: pagedTable пересобирает DOM при сортировке
+    // и фильтрации, но сам контейнер остаётся тем же.
+    if (tableBox && !tableBox._excludeBound) {
+      tableBox._excludeBound = true;
+      const afterExcludeChange = () => {
+        const pt = tableBox._pt;
+        pricingSyncExcludeUi(tableBox, _pricingRows);
+        if (pt && pt.onFilter) pt.onFilter(_pricingRows);
+      };
+      tableBox.addEventListener("change", (ev) => {
+        const t = ev.target;
+        if (!t || !t.matches) return;
+        if (t.matches("input.pricing-exclude-all")) {
+          pricingSetExcludedAll(_pricingRows, t.checked);
+          afterExcludeChange();
+        } else if (t.matches("input.pricing-exclude-row")) {
+          const row = (_pricingRows || []).find((r) => pricingExcludedKey(r) === t.dataset.exclKey);
+          if (row) pricingSetExcluded(row, t.checked);
+          afterExcludeChange();
+        }
+      });
+    }
     await renderPricingHistory();
     refreshApplyButton();
   } catch (err) {
@@ -13863,7 +13996,9 @@ async function applyPricing() {
   // Отправляем ровно то, что видно в таблице: _pricingRows уже отфильтрован
   // по строке поиска, фильтрам колонок, «С нулевыми товарами» и «Скрыть держать/пропустить» — сервер НЕ пересчитывает.
   // Строки в кулдауне не отправляем: сервер их всё равно пропустит (T-64).
-  const toApply = _pricingRows.filter(pricingApplyable);
+  // Исключённые чекбоксом строки не уходят в WB ни при каком applying.
+  const toApply = _pricingRows.filter(pricingCanApply);
+  const excluded = pricingExcludedCount(_pricingRows);
   const lowers = toApply.filter((r) => r.action === "LOWER");
   const halve = toApply.filter((r) => r.action === "HALVE");
   const parts = [];
@@ -13876,11 +14011,16 @@ async function applyPricing() {
     ? "Применить к видимым в таблице товарам?\n• " + parts.join("\n• ")
     : "У видимых товаров нет рекомендаций на изменение — применить всё равно?";
   const oldMode = pricingModeCurrent === "old";
-  const finalConfirm = (oldMode ? "ВНИМАНИЕ — включена старая модель расчёта (не рекомендуется)!\n\n" : "") + confirmText;
+  const exclNote = excluded ? "\n• исключено чекбоксом (не отправляется): " + fmt(excluded) : "";
+  const finalConfirm = (oldMode ? "ВНИМАНИЕ — включена старая модель расчёта (не рекомендуется)!\n\n" : "") +
+    confirmText + exclNote;
   if (!confirm(finalConfirm)) return;
   if (!toApply.length) {
     const cd = _pricingRows.filter((r) => r.status === "skipped_cooldown").length;
-    msg.textContent = cd
+    msg.textContent = excluded
+      ? "Нет товаров для применения: " + fmt(excluded) +
+        " исключено чекбоксом" + (cd ? ", ещё " + fmt(cd) + " в кулдауне" : "")
+      : cd
       ? "Нет видимых товаров для применения: " + fmt(cd) + " строк в кулдауне " +
         "после предыдущего изменения цены (настраивается в параметрах автопилота)"
       : "Нет видимых товаров для применения";
@@ -13957,7 +14097,7 @@ async function applyMinPrices() {
   const s = pricingWithDates(collectPricingSettings());
   const showZeroEl = $("#pricingShowZero");
   if (showZeroEl) s.show_zero = showZeroEl.checked;
-  const rows = _pricingRows.filter((r) =>
+  const rows = pricingWbRows(_pricingRows).filter((r) =>
     r.floor_price != null && r.current_vis != null &&
     Number(r.floor_price) > 0 && Number(r.current_vis) < Number(r.floor_price));
   if (!rows.length) {
