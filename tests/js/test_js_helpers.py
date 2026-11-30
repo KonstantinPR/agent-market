@@ -951,6 +951,147 @@ assert.ok(jsSrc.includes("Все рекомендации в кулдауне"),
   assert.strictEqual(pricingIsExcluded(xRows[0]), false, "исключение снято");
 }
 
+// Ручной сдвиг «Дельты скидки»: число = ±п.п., число с % = относительно.
+// Значения хранятся по артикулу и накладываются на свежую рекомендацию.
+{
+  const { pricingShiftParse, pricingShiftSet, pricingShiftSetAll,
+          pricingShiftApply, pricingShiftApplyAll, pricingShiftCount,
+          pricingShiftSync, pricingShiftRaw } = sandbox;
+  const shiftHeader = vm.runInContext("pricingShiftHeader", sandbox);
+  const pricingHeadersJs = vm.runInContext("pricingHeaders", sandbox);
+  const shiftKeyName = vm.runInContext("PRICING_SHIFT_KEY", sandbox);
+  const di = pricingHeadersJs.findIndex((h) => h.k === "delta_discount");
+  assert.strictEqual(pricingHeadersJs[di + 1].k, "_shift",
+    "«Дельта сдвиг» стоит сразу после «Дельта скидки»");
+  const excludeHeader = vm.runInContext("pricingExcludeHeader", sandbox);
+  assert.ok(shiftHeader.noSort && shiftHeader.head.includes("pricing-shift-all") &&
+            shiftHeader.head.includes("pricing-shift-clear"),
+    "в шапке есть ввод для всех отфильтрованных и кнопка сброса");
+  assert.ok(shiftHeader.noFilter && excludeHeader.noFilter &&
+            jsSrc.includes("if (c.noFilter)") && jsSrc.includes("no-filter-cell"),
+    "служебные колонки не получают фильтр под шапкой");
+  const pxCols = colsJson.tabs.pricing.modes.default.columns;
+  const pxI = pxCols.findIndex((c) => c.k === "delta_discount");
+  assert.strictEqual(pxCols[pxI + 1].k, "_shift",
+    "в columns.json сдвиг идёт после дельты");
+  assert.ok(colsJson.tabs.pricing.groups.some((g) =>
+    g.keys.includes("delta_discount") && g.keys.includes("_shift")),
+    "сдвиг входит в ту же группу «Вида таблицы», что и дельта");
+  // Старые сохранения «Вида таблицы» не знают про _shift.
+  sandbox.localStorage.setItem("pricingCols_default", JSON.stringify({
+    order: ["article", "nm_id", "_excl", "delta_discount", "target_vis"],
+    _excl: true,
+  }));
+  assert.strictEqual(
+    JSON.stringify(sandbox.colViewHeaders("pricing", pricingHeadersJs).map((h) => h.k).slice(0, 6)),
+    JSON.stringify(["article", "nm_id", "_excl", "delta_discount", "_shift", "target_vis"]),
+    "миграция старого порядка ставит сдвиг после дельты");
+  sandbox.localStorage.removeItem("pricingCols_default");
+
+  assert.strictEqual(JSON.stringify(pricingShiftParse("2")),
+    JSON.stringify({ pct: false, value: 2 }), "число = п.п.");
+  assert.strictEqual(JSON.stringify(pricingShiftParse("-1.5")),
+    JSON.stringify({ pct: false, value: -1.5 }), "отрицательный сдвиг в п.п.");
+  assert.strictEqual(JSON.stringify(pricingShiftParse("2 п.п.")),
+    JSON.stringify({ pct: false, value: 2 }), "явный суффикс п.п.");
+  assert.strictEqual(JSON.stringify(pricingShiftParse("50%")),
+    JSON.stringify({ pct: true, value: 50 }), "процент = относительный сдвиг");
+  assert.strictEqual(pricingShiftParse("мусор"), null, "нечисло игнорируется");
+
+  const mk = (art) => ({
+    article: art, action: "LOWER", status: "suggested", price: 1000,
+    current_discount: 10, target_discount: 13, delta_discount: 3, target_vis: 870,
+  });
+  const row = mk("SH1");
+  pricingShiftApply(row);
+  assert.strictEqual(row.target_discount, 13, "без сдвига рекомендация не меняется");
+  pricingShiftSet(row, "2");
+  pricingShiftApply(row);
+  assert.strictEqual(row.delta_discount, 5, "2 п.п.: дельта 3 → 5");
+  assert.strictEqual(row.target_discount, 15, "целевая скидка 13 → 15");
+  assert.strictEqual(row.target_vis, 850, "целевая цена пересчитана");
+  pricingShiftSet(row, "50%");
+  pricingShiftApply(row);
+  assert.strictEqual(row.delta_discount, 4.5, "50%: дельта 3 → 4,5");
+  assert.strictEqual(row.target_discount, 14.5, "относительный сдвиг применён к базе");
+  assert.strictEqual(row.target_vis, 855, "цена подтянута за скидкой");
+  assert.strictEqual(sandbox.localStorage.getItem(shiftKeyName),
+    JSON.stringify({ SH1: "50%" }), "сдвиг сохранён по артикулу");
+  const fresh = mk("sh1");
+  pricingShiftApply(fresh);
+  assert.strictEqual(fresh.target_discount, 14.5,
+    "после пересчёта сдвиг применяется заново, а не суммируется");
+  assert.strictEqual(pricingShiftCount([fresh]), 1, "счётчик сдвинутых решений");
+  const cell = shiftHeader.render(null, fresh);
+  assert.ok(cell.includes('data-shift-key="SH1"') && cell.includes('value="50%"'),
+    "ячейка показывает сохранённый сдвиг");
+  const shiftedBox = el(), clearBtn = el();
+  shiftedBox.dataset.shiftKey = "SH1";
+  const box2 = el();
+  box2.querySelectorAll = () => [shiftedBox];
+  box2.querySelector = (s) => (s === "button.pricing-shift-clear" ? clearBtn : null);
+  pricingShiftSync(box2, [fresh]);
+  assert.strictEqual(shiftedBox.value, "50%", "значение восстановлено из localStorage после фильтра");
+  assert.ok(!shiftedBox.disabled, "поле активно для строки с решением");
+  assert.ok(!clearBtn.disabled, "кнопка сброса активна");
+  pricingShiftSetAll([fresh], "");
+  pricingShiftApply(fresh);
+  assert.strictEqual(fresh.target_discount, 13, "сброс возвращает рекомендацию сервера");
+  assert.strictEqual(fresh.delta_shift, undefined, "пометка сдвига убрана из строки");
+  pricingShiftSet(fresh, "200");
+  pricingShiftApply(fresh);
+  assert.strictEqual(fresh.target_discount, 99, "скидка ограничена потолком WB 99%");
+  pricingShiftSetAll([fresh], "");
+  pricingShiftSync(box2, [fresh]);
+  assert.ok(!clearBtn.disabled, "кнопка сброса не переходит в disabled без сдвигов");
+
+  // Пустые строки («держать», пропуск): сдвиг считается от текущей скидки и
+  // превращает строку в активное решение, иначе «Применить» её проигнорирует.
+  const hold = {
+    article: "HOLD1", action: "HOLD", status: "hold", reason: "спрос",
+    price: 1000, current_discount: 10,
+    target_discount: null, delta_discount: null, target_vis: null,
+  };
+  pricingShiftApply(hold);
+  assert.strictEqual(hold.target_discount, null, "без сдвига «держать» остаётся пустым");
+  assert.strictEqual(hold.action, "HOLD", "без сдвига действие не меняется");
+  assert.ok(shiftHeader.render(null, hold).includes("pricing-shift-inp"),
+    "поле сдвига доступно и у строки без решения");
+  pricingShiftSet(hold, "2");
+  pricingShiftApply(hold);
+  assert.strictEqual(hold.target_discount, 12, "число: 10% + 2 п.п. = 12%");
+  assert.strictEqual(hold.delta_discount, 2, "дельта появилась из пустой");
+  assert.strictEqual(hold.action, "LOWER", "рост скидки = снижение цены");
+  assert.strictEqual(hold.status, "suggested", "строка стала активной для применения");
+  assert.ok(hold.reason.includes("ручной сдвиг"), "причина помечает ручное включение");
+  assert.strictEqual(pricingShiftCount([hold]), 1, "сдвинутая «держать» учитывается в счётчике");
+  pricingShiftSet(hold, "50%");
+  pricingShiftApply(hold);
+  assert.strictEqual(hold.target_discount, 15, "процент: 10% × 1,5 = 15%");
+  assert.strictEqual(hold.delta_discount, 5, "дельта 5 п.п. от текущей скидки");
+  pricingShiftSet(hold, "-50%");
+  pricingShiftApply(hold);
+  assert.strictEqual(hold.target_discount, 5, "отрицательный процент: 10% × 0,5 = 5%");
+  assert.strictEqual(hold.action, "RAISE", "снижение скидки = повышение цены");
+  pricingShiftSet(hold, "200");
+  pricingShiftApply(hold);
+  assert.strictEqual(hold.target_discount, 99, "скидка из пустой строки ограничена 99%");
+  pricingShiftSetAll([hold], "");
+  pricingShiftApply(hold);
+  assert.strictEqual(hold.target_discount, null, "сброс возвращает пустую рекомендацию");
+  assert.strictEqual(hold.action, "HOLD", "сброс возвращает действие «держать»");
+  assert.strictEqual(hold.reason, "спрос", "сброс возвращает исходную причину");
+  assert.ok(jsSrc.includes('r._shiftBase.target == null') &&
+            jsSrc.includes("включено вручную из"),
+    "ручное включение «держать» показывается перед отправкой");
+  assert.ok(jsSrc.includes('localStorage.setItem("pricing-like-filter"') &&
+            jsSrc.includes('localStorage.getItem("pricing-like-filter"'),
+    "поиск по артикулу сохраняется между фильтрациями");
+  assert.ok(jsSrc.includes("button.pricing-shift-clear") &&
+            jsSrc.includes("input.pricing-shift-all"),
+    "обработчики шапки сдвига подключены");
+}
+
 // Обзор: сравнение за периоды на графиках «Динамика» и «Доход по МП».
 assert.ok(htmlSrc.includes('id="btnDashCompare"') && htmlSrc.includes('id="dashComparePanel"'),
   "в фильтрах Обзора есть меню «Сравнить ▾» для периодов");
@@ -1053,6 +1194,33 @@ assert.ok(htmlSrc.includes('id="btnMarginDetailArts"') &&
   "в панели «Детализация Продаж WB» есть меню «Артикулы»");
 assert.ok(jsSrc.includes("initMarginArtsMenu();"), "меню «Артикулы» инициализируется");
 assert.ok(excelCss.includes(".margin-arts-text"), "есть CSS для поля списка артикулов");
+
+// Упаковочный лист: тот же список «Артикулы», настройки и экспорт в Excel.
+assert.ok(htmlSrc.includes('id="btnPackingArts"') &&
+  htmlSrc.includes('id="packingArtsPanel"'),
+  "в «Упаковочном листе» есть меню «Артикулы» как в детализациях");
+assert.ok(htmlSrc.includes('id="btnPackingSettings"') &&
+  htmlSrc.includes('id="packingSettingsPanel"') &&
+  htmlSrc.includes('id="packingFrom"') && htmlSrc.includes('id="packingTo"') &&
+  htmlSrc.includes('id="packingTargetDays"') && htmlSrc.includes('id="packingIncludeOzon"'),
+  "период, горизонт запаса и Ozon перенесены в меню «Настройки»");
+assert.ok(htmlSrc.includes('id="btnPackingExport"') &&
+  jsSrc.includes("async function downloadPackingExcel"),
+  "в «Упаковочном листе» есть экспорт черновика в Excel");
+assert.ok(jsSrc.includes('"/api/packing/export"') &&
+  apiSrc.includes('@router.post("/packing/export")'),
+  "экспорт черновика оформлен отдельным API");
+assert.ok(jsSrc.includes("function packingMsg") &&
+  jsSrc.includes("setStatus(text || \"\", { error: isErr })"),
+  "статус черновика пишется в шапку и сохраняет пагинацию");
+assert.ok(jsSrc.includes('"packingArticles":') &&
+  htmlSrc.includes('id="packingPreset"'),
+  "список артикулов и пресет периода зарегистрированы");
+assert.ok(htmlSrc.includes('id="btnPackingSettings"') &&
+  htmlSrc.includes('>Настройки ▾</button>') &&
+  jsSrc.includes("function packingSettingsLabel") &&
+  jsSrc.includes('return "Настройки: " + period'),
+  "подпись «Настройки» динамическая, в стиле «Сравнения: 2 поля · 2 периода ▾»");
 
 // Всплывающие комментарии: текст можно выделить и скопировать — подсказка
 // не исчезает, как только курсор сошёл с заголовка/иконки «?».
@@ -1740,11 +1908,18 @@ def test_responsive_css_manifest():
         "#ticketsBoard .ticket-col.ticket-col-selected",
         "#draftModal .modal-box",
         "#draftModal #draftSave",
+        "#draftModal #draftText",
         ".tickets-board",
         ".ticket-close-form input",
     ):
         assert selector in block, "нет адаптивного правила: " + selector
+    assert "#draftModal .ticket-form label > span" in block, (
+        "в мобильном правиле скрывается весь label вместе с textarea")
+    assert "#draftModal .ticket-form label, #draftModal #draftModalCancel" not in block, (
+        "вернулось старое правило, прячущее поле заметки")
     html = css_path.with_name("index.html").read_text(encoding="utf-8")
+    assert "<label><span>Текст задачи</span>" in html, (
+        "подпись поля должна быть отдельным span, иначе её скрытие спрячет textarea")
     assert "style.css?v=" in html
     for ident in ("ticketMenuBtn", "ticketActions", "ticketSectionSelect"):
         assert 'id="' + ident + '"' in html, "нет элемента: " + ident

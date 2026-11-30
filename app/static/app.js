@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "226";
+const UI_VERSION = "232";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -195,6 +195,7 @@ const LS_KEYS = {
   "ozDetailArticles": "Список «Артикулы» на «Детализация реализаций Ozon» (JSON)",
   "pricingArticles": "Список «Артикулы» в «Цены» (JSON)",
   "replenishArticles": "Список «Артикулы» в «Потребность в товаре» (JSON)",
+  "packingArticles": "Список «Артикулы» в «Упаковочном листе» (JSON)",
   "daterange-preset:*": "Пресет периода для пары дат: daterange-preset:<id элемента>",
   "dash-group-by": "Обзор: группировка строк таблицы (prefix/article)",
   "dash-table": "Обзор: вид таблицы (profit/revenue/…)",
@@ -207,6 +208,9 @@ const LS_KEYS = {
   "products_price_settings": "настройки цен в прайсе товаров",
   "pricing_settings": "настройки автопилота цен (JSON)",
   "pricing_hide_skip": "скрыть «держать»/«пропустить» в автопилоте",
+  "pricing-wb-excluded-articles": "WB: артикулы, исключённые чекбоксом из «Применить» (JSON)",
+  "pricing-wb-delta-shifts": "WB: ручные сдвиги дельты скидки по артикулам (JSON)",
+  "pricing-like-filter": "Автопилот цен: сохранённый текст поиска по артикулу",
   "pricing_settings_visible": "меню «Настройки» автопилота развёрнуто",
   "pricing_open_groups": "раскрытые группы настроек автопилота (JSON)",
   "pricing-mp": "маркетплейс вкладки «Автопилот цен»: wb (по умолчанию) или oz",
@@ -228,7 +232,7 @@ const LS_COLVIEW_KEYS = [
   "marginDetailCols", "marginFunnelCols", "marginOzonDetailCols",
   "ozAccrualCols", "ozCardsCols", "ozCashflowCols", "ozDetailCols",
   "ozPlacementCols", "ozPricesCols", "ozRealCols", "ozStockCols",
-  "pricingCols", "productsCols", "replenishCols", "whReceiptCols", "whShipmentCols",
+  "pricingCols", "productsCols", "replenishCols", "whPackingCols", "whReceiptCols", "whShipmentCols",
   "wbCardsCols", "wbDetailCols", "wbFunnelCols", "wbPricesCols",
   "wbSalesCols", "wbStockCols", "wbStorageCols",
 ];
@@ -518,6 +522,12 @@ function tableHeadHtml(headers, sort, filters, footers) {
   if (filters) {
     h += '<tr class="filter-row">';
     for (const c of headers) {
+      // Служебные колонки с готовым HTML в шапке не получают фильтр: иначе
+      // под полем «всем» появляется ещё одно поле и шапка выглядит сэндвичем.
+      if (c.noFilter) {
+        h += '<th class="filter-cell no-filter-cell"></th>';
+        continue;
+      }
       const ph = c.num ? "мин..макс" : "содержит…";
       const title = c.num
         ? "Диапазон «10..50», оператор «>100», «<5», «=200» или точное число"
@@ -764,6 +774,9 @@ function pagedTable(container, headers, rows, footers, pagerSel, pinned, opts) {
   for (const k of Object.keys(st.filters)) {
     if (!st.headers.some((x) => x.k === k)) delete st.filters[k];
   }
+  // У служебных колонок фильтр не рисуется — старое значение из localStorage
+  // или предыдущего рендера больше не должно скрывать строки.
+  for (const h of headers) if (h.noFilter) delete st.filters[h.k];
   const computeList = () => {
     let list = st.rows;
     if (st.sort) {
@@ -2923,6 +2936,7 @@ function colViewState(tab, modeHint) {
     ? saved.order.filter((k) => set.headers.some((h) => h.k === k))
     : [];
   const hadExcl = Array.isArray(saved.order) && saved.order.includes("_excl");
+  const hadShift = Array.isArray(saved.order) && saved.order.includes("_shift");
   for (const h of set.headers) if (!st.order.includes(h.k)) st.order.push(h.k);
   // Миграция: чекбокс исключения добавлен в автопилот WB после «Артикул WB».
   // У старых сохранений его нет в order — без этого он оказался бы в хвосте.
@@ -2931,6 +2945,14 @@ function colViewState(tab, modeHint) {
     if (at >= 0) st.order.splice(at, 1);
     const after = st.order.indexOf("nm_id");
     st.order.splice(after >= 0 ? after + 1 : 1, 0, "_excl");
+  }
+  // Миграция: «Дельта сдвиг» добавлена сразу после «Дельта скидки». Если
+  // пользователь сам её переместил — порядок трогать не нужно.
+  if (tab === "pricing" && modeNow === "default" && !hadShift) {
+    const at = st.order.indexOf("_shift");
+    if (at >= 0) st.order.splice(at, 1);
+    const after = st.order.indexOf("delta_discount");
+    st.order.splice(after >= 0 ? after + 1 : st.order.indexOf("_excl") + 1, 0, "_shift");
   }
   return st;
 }
@@ -3282,12 +3304,13 @@ function buildColViewMenu(tab) {
     const hrDyn = document.createElement("hr");
     hrDyn.style.margin = "4px 0";
     panel.appendChild(hrDyn);
+    const dynTitle = (c && c.dynTitle) || "Сравнения";
     const grp = document.createElement("div");
     grp.className = "colview-grp";
-    grp.dataset.lbl = "Сравнения";
+    grp.dataset.lbl = dynTitle;
     const gl = document.createElement("div");
     gl.className = "colview-grp-lbl";
-    gl.textContent = "Сравнения";
+    gl.textContent = dynTitle;
     grp.appendChild(gl);
     const wrap = document.createElement("div");
     wrap.className = "colview-grp-items";
@@ -3697,7 +3720,7 @@ function makeArtsMenu(cfg) {
   function statusText() {
     const n = list().length;
     if (!n) return emptyNote;
-    if (!info || info.tokens !== n) return "В списке: " + fmt(n) + " — нажмите «Применить».";
+    if (!info || info.tokens !== n) return "В списке: " + fmt(n) + " — нажмите «" + (cfg.applyLabel || "Применить") + "».";
     const parts = ["Распознано: " + fmt(info.matched) + " из " + fmt(info.tokens)];
     if (info.unmatched && info.unmatched.length) {
       parts.push("не найдены: " + info.unmatched.join(", ")
@@ -3924,6 +3947,15 @@ const replenishArtsMenu = makeArtsMenu({
   btnId: "btnReplenishArts", menuId: "replenishArtsMenu",
   panelId: "replenishArtsPanel", viewPanelId: "replenishViewPanel",
   tab: "replenish",
+});
+
+// «Упаковочный лист» — тот же список «Артикулы ▾», что в детализациях:
+// фильтрует черновик на сервере и попадает в экспорт вместе с ним.
+const packingArtsMenu = makeArtsMenu({
+  key: "packingArticles",
+  btnId: "btnPackingArts", menuId: "packingArtsMenu",
+  panelId: "packingArtsPanel", viewPanelId: "whPackingViewPanel",
+  tab: "wh-packing", applyLabel: "Сформировать черновик",
 });
 
 async function renderMarginDetail(p) {
@@ -4217,6 +4249,99 @@ function whDocItemFooters(rows) {
     quantity: _footSum(rows, "quantity"),
     price: _footAvg(rows, "price"),
     amount: _footSum(rows, "amount"),
+  };
+}
+
+// ── «Упаковочный лист»: общие заголовки таблиц (T-101) ─────────────────────
+// Базовые колонки черновика живут в columns.json и в панели «Вид таблицы».
+// Колонки связок добавляются при рендере (их набор зависит от черновика),
+// служебная колонка кнопок — после панели, её нельзя скрыть или переставить.
+function packingTextCell(v) {
+  return v == null || v === "" ? "—" : escapeHtml(v);
+}
+function packingStatusKey(it) {
+  const pack = Math.max(0, Number(it && it.pack_qty) || 0);
+  const need = Math.max(0, Number(it && it.need_qty) || 0);
+  return pack >= need ? "ok" : (pack > 0 ? "partial" : "missing");
+}
+function packingStatusCell(v) {
+  const labels = {
+    ok: ["ок", "st-normal"],
+    partial: ["частично", "st-urgent"],
+    missing: ["нет", "st-nostock"],
+  };
+  const x = labels[v] || [packingTextCell(v), ""];
+  return '<span class="tag ' + x[1] + '">' + x[0] + "</span>";
+}
+function packingPackCell(v, r) {
+  const max = Math.max(0, Math.min(Number(r && r.available_qty) || 0, Number(r && r.need_qty) || 0));
+  const q = Math.max(0, Math.min(Number(v) || 0, max));
+  return '<div style="display:flex;gap:4px;align-items:center;justify-content:flex-end">' +
+    '<button type="button" class="btn btn-sm" data-pack-dec="' + r._idx + '" title="Убавить">−</button>' +
+    '<input type="number" min="0" max="' + max + '" value="' + q + '" data-pack-idx="' + r._idx + '" style="width:64px">' +
+    '<button type="button" class="btn btn-sm" data-pack-inc="' + r._idx + '" title="Добавить">+</button>' +
+    "</div>";
+}
+const packingHeaders = [
+  { k: "article", label: "Артикул", render: packingTextCell, pinned: true, tip: "Артикул товара из потребности WB to_sort. По нему черновик сопоставляется с файлом ОСТАТКИ.xlsx." },
+  { k: "name", label: "Наименование", render: packingTextCell, tip: "Название товара из каталога. Скрыто по умолчанию, чтобы таблица была уже." },
+  { k: "size", label: "Размер", render: packingTextCell, tip: "Размер товара. Вместе с артикулом — основной ключ сопоставления с остатками." },
+  { k: "barcode", label: "Штрихкод", render: packingTextCell, tip: "Штрихкод из потребности. Используется как запасной ключ, если артикул и размер не совпали." },
+  { k: "need_qty", label: "Нужно", num: true, render: cellFmts.int, tip: "Потребность за выбранный период с учётом горизонта запаса. Это верхняя граница для «В упаковку»." },
+  { k: "available_qty", label: "В наличии", num: true, render: cellFmts.int, tip: "Остаток из ОСТАТКИ.xlsx по артикулу и размеру, сложенный по всем совпавшим строкам." },
+  { k: "pack_qty", label: "В упаковку", num: true, render: packingPackCell, tip: "Редактируемое количество. Кнопки и поле меняют число; распределение по связкам пересчитывается автоматически." },
+  { k: "status", label: "Статус", render: packingStatusCell, tip: "ок — нужно покрыто полностью, частично — упаковываем часть, нет — остатка нет." },
+];
+function packingCabHeader(cab) {
+  const code = String(cab && cab.code || "");
+  return {
+    k: "cab_" + code,
+    label: "В " + String(cab && (cab.name || cab.code) || code),
+    num: true,
+    render: (v, r) => '<input type="number" min="0" max="' + Number(r && r.pack_qty || 0) +
+      '" value="' + Number(v || 0) + '" data-alloc-idx="' + r._idx +
+      '" data-cab="' + escapeHtml(code) + '" style="width:72px">',
+    tip: "Сколько единиц этой позиции отнести на связку «" +
+      String(cab && (cab.name || cab.code) || code) +
+      "». Сумма распределения не может превышать «В упаковку».",
+  };
+}
+const packingActionHeader = {
+  k: "_pack_actions",
+  label: "",
+  noSort: true,
+  render: (v, r) => '<div style="display:flex;gap:4px">' +
+    '<button type="button" class="btn btn-sm" data-pack-fill="' + r._idx + '" title="Заполнить до максимума">max</button>' +
+    '<button type="button" class="btn btn-sm" data-pack-zero="' + r._idx + '" title="Убрать из упаковки">0</button>' +
+    "</div>",
+};
+function packingDraftFooters(rows, headers) {
+  if (!rows || !rows.length) return null;
+  const out = {};
+  for (const h of headers || []) {
+    if (h.num && (["need_qty", "available_qty", "pack_qty"].includes(h.k) || h.k.indexOf("cab_") === 0)) {
+      out[h.k] = _footSum(rows, h.k);
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+const packingHistoryHeaders = [
+  { k: "id", label: "ID", num: true, render: cellFmts.int, tip: "Номер упаковочного листа в базе." },
+  { k: "created_at", label: "Дата", render: cellFmts.text, tip: "Когда лист был создан." },
+  { k: "status", label: "Статус", render: (v) => v === "committed"
+      ? '<span class="tag st-normal">проведён</span>'
+      : (v === "reverted" ? '<span class="tag st-inactive">откачен</span>' : packingTextCell(v)), tip: "Проведён — лист создан и остатки списаны; откачен — backup восстановлен." },
+  { k: "count", label: "Позиций", num: true, render: cellFmts.int, tip: "Сколько позиций вошло в упаковочный лист." },
+  { k: "pack_total", label: "В упаковку", num: true, render: cellFmts.int, tip: "Сколько единиц всего списано из остатков." },
+  { k: "file", label: "Файл", render: (v, r) => v ? '<span title="' + escapeHtml(r.file_path || v) + '">' + escapeHtml(v) + "</span>" : "—", tip: "Имя созданного Excel-файла. Полный путь — в подсказке." },
+  { k: "_revert", label: "", noSort: true, render: (v, r) => r.status === "committed"
+      ? '<button type="button" class="btn btn-sm" data-packing-revert="' + r.id + '" title="Восстановить backup остатков, если файл не менялся">Откатить</button>' : "", tip: "Откат возможен, только если файл остатков не менялся после создания листа." },
+];
+function packingHistoryFooters(rows) {
+  if (!rows || !rows.length) return null;
+  return {
+    count: _footSum(rows, "count"),
+    pack_total: _footSum(rows, "pack_total"),
   };
 }
 
@@ -11905,10 +12030,11 @@ function profitCell(v, r) {
 }
 
 // Исключение строки из отправки в WB. Обычная колонка таблицы: стоит сразу
-// после «Артикул WB», участвует в «Виде таблицы» (скрытие/перетаскивание) и
-// не попадает в экспорт, потому что её нет в Excel-словаре.
+// после «Артикул WB» и участвует в «Виде таблицы» (скрытие/перетаскивание).
+// Подпись нужна панели колонок и Excel-словарю; в шапке таблицы вместо текста
+// рисуется чекбокс «все» — через head.
 const pricingExcludeHeader = {
-  k: "_excl", label: "", noSort: true, pinned: true, tdCls: "pricing-exclude-col",
+  k: "_excl", label: "Не применять в WB", noSort: true, noFilter: true, pinned: true, tdCls: "pricing-exclude-col",
   head: '<input type="checkbox" class="pricing-exclude-all" aria-label="Не применять в WB все отфильтрованные строки" title="Не применять в WB все отфильтрованные строки">',
   render: (v, r) => {
     const k = pricingExcludedKey(r);
@@ -11921,13 +12047,43 @@ const pricingExcludeHeader = {
   tip: "Галочка = не отправлять артикул в WB. Действует на основное «Применить», минимальные цены и шаблон автоакций. Состояние сохраняется при фильтрации и пересчёте.",
 };
 
+// Ручной сдвиг «Дельты скидки» перед отправкой в WB. Значение хранится по
+// артикулу в localStorage, поэтому переживает фильтрацию, сортировку и
+// пересчёт рекомендаций. Число без суффикса — ± п.п.; число с «%» —
+// относительное изменение дельты (50% → дельта ×1.5: 3 → 4.5).
+// WB принимает только целые проценты — дробная часть отбрасывается при
+// отправке (это общее поведение автопилота, а не только ручного сдвига).
+const pricingShiftHeader = {
+  k: "_shift", label: "Дельта сдвиг", noSort: true, noFilter: true, tdCls: "pricing-shift-col",
+  head: '<div class="pricing-shift-head">' +
+    '<input type="text" class="pricing-shift-all" placeholder="всем" ' +
+      'aria-label="Сдвиг дельты для всех отфильтрованных строк" ' +
+      'title="Ввести число = ±п.п. или 50% = ×1.5 дельты. Enter применит сдвиг ко всем отфильтрованным строкам.">' +
+    '<button type="button" class="btn btn-sm pricing-shift-clear" ' +
+      'title="Сбросить сдвиг у всех текущих отфильтрованных строк">×</button></div>',
+  render: (v, r) => {
+    const k = pricingExcludedKey(r);
+    if (!k) return "";
+    const empty = r.target_discount == null;
+    return '<input type="text" class="pricing-shift-inp" data-shift-key="' +
+      escapeHtml(k) + '" value="' + escapeHtml(pricingShiftRaw(r)) +
+      '" placeholder="±п.п. / %" title="' +
+      (empty
+        ? 'Нет решения автопилота — сдвиг от текущей скидки: 2 → +2 п.п.; 50% → скидка ×1,5. Строка станет активной для применения.'
+        : 'Число = ±п.п. к дельте; 50% = увеличить дельту на 50% (3 → 4,5); -50% = уменьшить вдвое.') +
+      ' Enter или перевод фокуса сохраняет значение.">';
+  },
+  tip: "Ручная корректировка «Дельты скидки» перед применением: число = ±п.п. (2 → дельта 3% станет 5%), число с % = относительно (50% → дельта 3% станет 4,5%). У строк без решения («держать», пропуск) базой служит текущая скидка: 2 → +2 п.п. к ней, 50% → скидка ×1,5; такие строки становятся активными для «Применить в WB». Поле в шапке применяет сдвиг ко всем отфильтрованным строкам, «×» — сбрасывает его. Значения сохраняются по артикулу при фильтрации и пересчёте. WB принимает целые проценты 0..99.",
+};
+
 const pricingHeaders = [
   { k: "article", label: "Артикул", render: cellFmts.text , pinned: true, tip: "Артикул каталога в верхнем регистре. В расчёт попадают только товары с карточкой WB (есть nmID) и с хоть каким-то сигналом жизни."},
   { k: "nm_id", label: "Артикул WB", render: cellFmts.text , pinned: true, tip: "Код номенклатуры WB. Именно по нему автопилот меняет скидку через WB API; базовая цена не трогается."},
   pricingExcludeHeader,
   { k: "target_discount", label: "Целевая скидка, %", num: true, render: targetDiscCell , tip: "Рекомендуемая скидка по правилам R1-R10: зависит от покрытия остатка (DOC), спроса, конверсии, рейтинга и рентабельности. Ограничена ценой безубыточности и потолком скидки."},
   { k: "current_discount", label: "Скидка сейчас, %", num: true, render: (v) => v == null ? "—" : fmt(v) + "%" , tip: "Текущая скидка в карточке WB (поле discount из прайса). Если скидка не задана, берётся из расчёта цены со скидкой."},
-  { k: "delta_discount", label: "Дельта скидки", num: true, render: deltaDiscCell , tip: "Целевая минус текущая, п.п.: плюс = автопилот хочет увеличить скидку (снизить цену), минус = поднять цену. Пусто, если решения нет."},
+  { k: "delta_discount", label: "Дельта скидки", num: true, render: deltaDiscCell , tip: "Целевая минус текущая, п.п.: плюс = увеличить скидку (снизить цену), минус = поднять цену. С учётом ручного сдвига; у строк без решения («держать») он появляется после ввода сдвига."},
+  pricingShiftHeader,
   { k: "main_delta_pct", label: "Влияние главной, %", num: true, render: (v) => v == null || v === "" ? "—" : Number(v).toFixed(1) + "%" , tip: "T-33: насколько главная связка подняла витринную цену этого товара (Δ%). Локальная цена поднимается как минимум на половину от этого значения (main_influence_pct), никогда не снижается против главной. Пусто — товар главной не поднимался."},
   { k: "target_vis", label: "Целевая цена, руб", num: true, render: targetVisCell , tip: "Цена для покупателя при целевой скидке = базовая цена × (1 − скидка/100). Ниже точки безубыточности автопилот не опускает."},
   { k: "margin_per_one", label: "Прибыль/шт, руб", num: true, render: profitCell , tip: "Фактическая прибыль с единицы по детализации продаж WB за окно: прибыль ÷ проданные штуки. Рядом в скобках — рентабельность от выручки."},
@@ -12091,6 +12247,11 @@ registerColView("wh-shipment", {
 registerColView("wh-receipt", {
   storageKey: "whReceiptCols", pinnable: true,
   headers: whDocBaseHeaders,
+});
+registerColView("wh-packing", {
+  storageKey: "whPackingCols", pinnable: true,
+  headers: packingHeaders,
+  dynTitle: "Распределение по связкам",
 });
 registerColView("wb-detail", {
   storageKey: "wbDetailCols", pinnable: true,
@@ -13615,6 +13776,138 @@ function pricingSyncExcludeUi(container, rows) {
   });
 }
 
+// Ручной сдвиг дельты скидки WB. Ключ — тот же артикул (верхний регистр),
+// что и у исключений, поэтому значения не зависят от текущего фильтра.
+const PRICING_SHIFT_KEY = "pricing-wb-delta-shifts";
+let _pricingShifts = null;
+function pricingShiftStore() {
+  if (_pricingShifts) return _pricingShifts;
+  let raw = {};
+  try {
+    const v = JSON.parse(localStorage.getItem(PRICING_SHIFT_KEY) || "{}");
+    if (v && typeof v === "object" && !Array.isArray(v)) raw = v;
+  } catch (e) { /* битый localStorage — начинаем с пустого */ }
+  _pricingShifts = raw;
+  return _pricingShifts;
+}
+function pricingShiftSave() {
+  try { localStorage.setItem(PRICING_SHIFT_KEY, JSON.stringify(pricingShiftStore())); }
+  catch (e) { /* приватный режим — живёт до перезагрузки */ }
+}
+function pricingShiftRaw(r) {
+  const k = pricingExcludedKey(r);
+  if (!k) return "";
+  const v = pricingShiftStore()[k];
+  return v == null ? "" : String(v);
+}
+function pricingShiftSet(r, raw) {
+  const k = pricingExcludedKey(r);
+  if (!k) return;
+  const v = String(raw == null ? "" : raw).trim();
+  const st = pricingShiftStore();
+  if (v) st[k] = v; else delete st[k];
+  pricingShiftSave();
+}
+function pricingShiftSetAll(rows, raw) {
+  for (const r of rows || []) pricingShiftSet(r, raw);
+}
+// "2" / "+2" / "2 п.п." → +2 п.п. к дельте; "50%" → дельта ×1.5.
+function pricingShiftParse(raw) {
+  const s = String(raw == null ? "" : raw).trim().replace(",", ".");
+  if (!s) return null;
+  const pct = /%$/.test(s);
+  const num = Number(s.replace(/%$/, "").replace(/\s*п\.п\.?$/i, "").trim());
+  if (!isFinite(num)) return null;
+  return { pct: pct, value: num };
+}
+function pricingShiftApply(r) {
+  if (!r) return;
+  if (!r._shiftBase) {
+    r._shiftBase = {
+      target: r.target_discount, delta: r.delta_discount,
+      vis: r.target_vis, cur: r.current_discount, price: r.price,
+      action: r.action, status: r.status, reason: r.reason,
+    };
+  }
+  const b = r._shiftBase;
+  // Возвращаем базовую рекомендацию сервера перед каждым пересчётом — иначе
+  // сдвиг применялся бы к уже сдвинутому значению.
+  r.target_discount = b.target;
+  r.delta_discount = b.delta;
+  r.target_vis = b.vis;
+  r.action = b.action;
+  r.status = b.status;
+  r.reason = b.reason;
+  delete r.delta_shift;
+  const raw = pricingShiftRaw(r);
+  const sh = pricingShiftParse(raw);
+  if (!sh) return;
+  const cur = Number(b.cur) || 0;
+  let target;
+  if (b.target != null && b.delta != null) {
+    // Есть решение автопилота: сдвигаем дельту (3% + 2 = 5%; 50% → 4,5%).
+    const delta = sh.pct ? Number(b.delta) * (1 + sh.value / 100)
+                         : Number(b.delta) + sh.value;
+    target = cur + delta;
+  } else if (sh.pct) {
+    // Нет решения («держать», пропуск): база — текущая скидка. 50% → ×1,5.
+    target = cur * (1 + sh.value / 100);
+  } else {
+    target = cur + sh.value;
+  }
+  // WB принимает скидку 0..99 — не показываем значение, которое API не примет.
+  target = Math.max(0, Math.min(99, target));
+  let delta = target - cur;
+  r.target_discount = Math.round(target * 10) / 10;
+  r.delta_discount = Math.round(delta * 10) / 10;
+  const price = Number(b.price);
+  r.target_vis = (isFinite(price) && price > 0)
+    ? Math.round(price * (1 - r.target_discount / 100) * 100) / 100 : b.vis;
+  r.delta_shift = raw;
+  // Раньше строки без решения не уходили в WB. Ручной сдвиг превращает их
+  // в обычное решение: иначе пользователь видит новую скидку, но «Применить»
+  // её игнорирует. Кулдаун и исключения при этом не обходятся.
+  if (b.target == null || b.delta == null) {
+    if (Math.abs(delta) > 1e-9) {
+      r.action = delta > 0 ? "LOWER" : "RAISE";
+      r.status = "suggested";
+      const prev = String(b.reason || "").trim();
+      r.reason = (prev ? prev + " · " : "") + "ручной сдвиг";
+    }
+  }
+}
+function pricingShiftApplyAll(rows) {
+  for (const r of rows || []) pricingShiftApply(r);
+}
+function pricingShiftCount(rows) {
+  return (rows || []).filter((r) => pricingApplyable(r) && !!pricingShiftParse(pricingShiftRaw(r))).length;
+}
+// Значения берём из хранилища, а не из DOM: pagedTable пересобирает тело при
+// каждом фильтре/сортировке. Шапка показывает счётчик сдвинутых строк.
+function pricingShiftSync(container, rows) {
+  if (!container) return;
+  const list = rows || [];
+  const shifted = pricingShiftCount(list);
+  container.querySelectorAll("input.pricing-shift-inp").forEach((inp) => {
+    const key = inp.dataset.shiftKey || "";
+    inp.value = pricingShiftStore()[key] || "";
+  });
+  const all = container.querySelector("input.pricing-shift-all");
+  if (all) {
+    all.title = "Сдвиг дельты для всех отфильтрованных строк (" + fmt(list.length) +
+      "): число = ±п.п., 50% = ×1,5. Сейчас сдвинуто: " + fmt(shifted);
+  }
+  const clear = container.querySelector("button.pricing-shift-clear");
+  if (clear) {
+    // Кнопка всегда активна: disabled даёт курсор wait (.btn:disabled) и
+    // выглядит «зависшей», хотя сдвигов просто может не быть.
+    clear.disabled = false;
+    clear.title = shifted
+      ? "Сбросить сдвиг у " + fmt(shifted) + " отфильтрованных строк"
+      : "У видимых строк сдвигов нет";
+  }
+}
+
 function refreshApplyButton() {
   const btn = $("#pricingApply");
   if (!btn) return;
@@ -13802,6 +14095,9 @@ async function renderPricing(apply, applyNote) {
     _pricingResp = data;
     // renderPricingPricesAge(data); // перенесено в строку состояния
     const allRows = data.rows || [];
+    // Ручной сдвиг накладывается поверх свежей рекомендации; базовые значения
+    // сервера сохраняются в строке (_shiftBase) для пересчёта при вводе.
+    pricingShiftApplyAll(allRows);
     let pre = allRows;
     // T-81: кнопка «Товары без себестоимости» — фильтр по каталогу
     // (net_cost_catalog, а не по оценке: оценённые тоже нуждаются в заполнении).
@@ -13829,6 +14125,7 @@ async function renderPricing(apply, applyNote) {
       // не исключены чекбоксом).
       const actionable = visible.filter(pricingCanApply).length;
       const excluded = pricingExcludedCount(visible);
+      const shifted = pricingShiftCount(visible);
       const underCooldown = visible.filter((r) => r.status === "skipped_cooldown").length;
       // Результат только что выполненного применения — первым: в хвосте строки
       // состояния его обрезает HEADER_MSG_MAX (T-64).
@@ -13838,6 +14135,7 @@ async function renderPricing(apply, applyNote) {
       // Исключённые и кулдаун — сразу после «решений»: в хвосте строки
       // состояния их обрезает HEADER_MSG_MAX.
       if (excluded) summary += ", исключено: " + fmt(excluded);
+      if (shifted) summary += ", со сдвигом: " + fmt(shifted);
       if (underCooldown) summary += ", в кулдауне: " + fmt(underCooldown);
       if (hidePassive && hiddenPassive > 0) summary += ", скрыто «держать»/«пропустить»: " + fmt(hiddenPassive);
       // T-81: сколько товаров без себестоимости и у скольких она оценена.
@@ -13892,12 +14190,17 @@ async function renderPricing(apply, applyNote) {
         updateSummary(visible);
         refreshApplyButton();
         pricingSyncExcludeUi(tableBox, visible);
+        pricingShiftSync(tableBox, visible);
       },
     });
     // Делегируем на контейнер: pagedTable пересобирает DOM при сортировке
     // и фильтрации, но сам контейнер остаётся тем же.
-    if (tableBox && !tableBox._excludeBound) {
-      tableBox._excludeBound = true;
+    if (tableBox && !tableBox._pricingToolBound) {
+      tableBox._pricingToolBound = true;
+      const repaint = () => {
+        const pt = tableBox._pt;
+        if (pt && pt.repaint) pt.repaint();
+      };
       const afterExcludeChange = () => {
         const pt = tableBox._pt;
         pricingSyncExcludeUi(tableBox, _pricingRows);
@@ -13913,7 +14216,38 @@ async function renderPricing(apply, applyNote) {
           const row = (_pricingRows || []).find((r) => pricingExcludedKey(r) === t.dataset.exclKey);
           if (row) pricingSetExcluded(row, t.checked);
           afterExcludeChange();
+        } else if (t.matches("input.pricing-shift-inp")) {
+          const key = t.dataset.shiftKey || "";
+          const row = (_pricingRows || []).find((r) => pricingExcludedKey(r) === key);
+          if (row) {
+            pricingShiftSet(row, t.value);
+            pricingShiftApply(row);
+            repaint();
+          }
+        } else if (t.matches("input.pricing-shift-all")) {
+          const v = String(t.value || "").trim();
+          if (v) {
+            pricingShiftSetAll(_pricingRows, v);
+            pricingShiftApplyAll(_pricingRows);
+            repaint();
+          }
         }
+      });
+      tableBox.addEventListener("keydown", (ev) => {
+        const t = ev.target;
+        if (ev.key === "Enter" && t && t.matches &&
+            (t.matches("input.pricing-shift-inp") || t.matches("input.pricing-shift-all"))) {
+          ev.preventDefault();
+          t.blur(); // change сохранит значение и перерисует таблицу
+        }
+      });
+      tableBox.addEventListener("click", (ev) => {
+        const b = ev.target && ev.target.closest
+          ? ev.target.closest("button.pricing-shift-clear") : null;
+        if (!b) return;
+        pricingShiftSetAll(_pricingRows, "");
+        pricingShiftApplyAll(_pricingRows);
+        repaint();
       });
     }
     await renderPricingHistory();
@@ -14029,8 +14363,15 @@ async function applyPricing() {
     : "У видимых товаров нет рекомендаций на изменение — применить всё равно?";
   const oldMode = pricingModeCurrent === "old";
   const exclNote = excluded ? "\n• исключено чекбоксом (не отправляется): " + fmt(excluded) : "";
+  const shifted = pricingShiftCount(toApply);
+  const manual = toApply.filter((r) => r.delta_shift && r._shiftBase &&
+    r._shiftBase.target == null).length;
+  const shiftNote = shifted ? "\n• с ручным сдвигом дельты: " + fmt(shifted) +
+    " (в WB уйдёт уже скорректированная скидка; WB принимает целые %)" +
+    (manual ? "\n• из них включено вручную из «держать»/пропуска: " + fmt(manual) +
+      " — проверьте пол цены безубыточности" : "") : "";
   const finalConfirm = (oldMode ? "ВНИМАНИЕ — включена старая модель расчёта (не рекомендуется)!\n\n" : "") +
-    confirmText + exclNote;
+    confirmText + exclNote + shiftNote;
   if (!confirm(finalConfirm)) return;
   if (!toApply.length) {
     const cd = _pricingRows.filter((r) => r.status === "skipped_cooldown").length;
@@ -14855,6 +15196,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     syncPricingMpUi();
     if (currentTab === "pricing") renderPricing(false);
   });
+  // Поиск по артикулу в «Автопилоте цен» сохраняется: пользователь фильтрует
+  // несколько артикулов, правит дельту и возвращается к тому же фильтру позже.
+  const pricingLikeEl = $("#pricingLike");
+  if (pricingLikeEl) {
+    try { pricingLikeEl.value = localStorage.getItem("pricing-like-filter") || ""; }
+    catch (e) { /* приватный режим */ }
+    pricingLikeEl.addEventListener("input", () => {
+      try { localStorage.setItem("pricing-like-filter", pricingLikeEl.value || ""); }
+      catch (e) { /* приватный режим */ }
+    });
+  }
   onTabInput("pricingLike", "pricing", () => renderPricing(false), 350);
   initPricingShowMenu();
   initPricingMinpromoMenu();
@@ -14887,6 +15239,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   ozDetailArtsMenu.init();
   pricingArtsMenu.init();
   replenishArtsMenu.init();
+  packingArtsMenu.init();
+  initPackingSettings();
   initReplenishWishMenu();
   const btnExportMarginDetail = $("#exportMarginDetail");
   if (btnExportMarginDetail) {
@@ -15033,11 +15387,11 @@ function openXyzDrill(abc, xyz) {
 // ── T-101: Упаковочный лист ──────────────────────────────────────────────
 let packingDraft = null;
 
+// Статус жил в отдельной зелёной строке над таблицей и затирал счётчик
+// «Показано X из Y». Пишем в шапку через setStatus: он сохраняет суффикс
+// пагинации, поэтому оба сообщения видны одновременно.
 function packingMsg(text, isErr=false) {
-  const el = $("#packingMsg");
-  if (!el) return;
-  el.textContent = text || "";
-  el.style.color = isErr ? "#b91c1c" : "#166534";
+  setStatus(text || "", { error: isErr });
 }
 
 function packingDefaultDates() {
@@ -15048,6 +15402,23 @@ function packingDefaultDates() {
   const from = globalFrom || iso(new Date(new Date(to).getTime() - 30 * 24 * 3600 * 1000));
   if ($("#packingFrom") && !$("#packingFrom").value) $("#packingFrom").value = from;
   if ($("#packingTo") && !$("#packingTo").value) $("#packingTo").value = to;
+  updatePackingSettingsButton();
+}
+
+// Подпись кнопки строится по тому же принципу, что «Сравнения: 2 поля ·
+// 2 периода ▾»: сразу видно текущие настройки, ▾ — часть текста, без entity.
+function packingSettingsLabel() {
+  const from = $("#packingFrom")?.value || "";
+  const to = $("#packingTo")?.value || "";
+  const period = from && to ? from + "…" + to : (from || to || "период не задан");
+  const days = Math.max(1, Number($("#packingTargetDays")?.value || 30));
+  const mp = $("#packingIncludeOzon")?.checked ? "WB+Ozon" : "WB";
+  return "Настройки: " + period + " · " + days + " "
+    + cmpPlural(days, "день", "дня", "дней") + " · " + mp + " ▾";
+}
+function updatePackingSettingsButton() {
+  const btn = $("#btnPackingSettings");
+  if (btn) btn.textContent = packingSettingsLabel();
 }
 
 async function renderPackingTab() {
@@ -15057,12 +15428,47 @@ async function renderPackingTab() {
 }
 
 function packingDraftParams() {
-  return {
+  const p = {
     date_from: $("#packingFrom")?.value || "",
     date_to: $("#packingTo")?.value || "",
     target_days: Number($("#packingTargetDays")?.value || 30),
     include_ozon: $("#packingIncludeOzon")?.checked ? 1 : 0,
   };
+  const like = tabLike("packingLike");
+  if (like) p.article_like = like;
+  const arts = packingArtsMenu.param();
+  if (arts) p.articles = arts;
+  return p;
+}
+
+function initPackingSettings() {
+  const btn = $("#btnPackingSettings");
+  const panel = $("#packingSettingsPanel");
+  if (btn && panel) {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const wasHidden = panel.classList.contains("hidden");
+      // Не держим две панели открытыми одновременно.
+      ["packingArtsPanel", "whPackingViewPanel"].forEach((id) => {
+        const other = $("#" + id);
+        if (other) other.classList.add("hidden");
+      });
+      panel.classList.toggle("hidden", !wasHidden);
+    });
+    panel.addEventListener("click", (e) => e.stopPropagation());
+    panel.addEventListener("input", updatePackingSettingsButton);
+    panel.addEventListener("change", updatePackingSettingsButton);
+    document.addEventListener("click", () => panel.classList.add("hidden"));
+    // Соседние меню сами закрывают «Вид таблицы», но про настройки не знают.
+    ["btnPackingArts", "btnwhPackingView"].forEach((id) => {
+      const other = $("#" + id);
+      if (other) other.addEventListener("click", () => panel.classList.add("hidden"));
+    });
+  }
+  // Пресет только подставляет даты; черновик пересчитывается кнопкой
+  // «Сформировать черновик», как и при ручной правке периода.
+  initDatePreset("packingPreset", "packingFrom", "packingTo");
+  updatePackingSettingsButton();
 }
 
 async function loadPackingDraft() {
@@ -15076,97 +15482,110 @@ async function loadPackingDraft() {
   const data = await api("/packing/draft" + qs(p));
   packingDraft = data;
   renderPackingDraftTable();
-  packingMsg(`Черновик: ${data.count} строк, нужно ${data.need_total}, в упаковку ${data.pack_total}. Файл остатков: ${data.stock_file}`);
+  if (data.articles) {
+    packingArtsMenu.setInfo(data.articles);
+    packingArtsMenu.updateButton();
+    packingArtsMenu.syncNote();
+  }
+  packingMsg(`Черновик: ${data.count} строк, нужно ${data.need_total}, в упаковку ${data.pack_total}. Файл остатков: ${data.stock_file}` + packingFilterNote());
 }
 
+function packingCodes() {
+  return (packingDraft && packingDraft.cabinets || []).map((c) => c.code);
+}
+function packingFilterNote() {
+  const a = packingDraft && packingDraft.articles;
+  const arts = a && a.tokens
+    ? " · по списку: " + fmt(a.matched) + "/" + fmt(a.tokens) : "";
+  const like = tabLike("packingLike");
+  return arts + (like ? " · поиск: " + like : "");
+}
+function packingDraftSummary() {
+  if (!packingDraft) return "";
+  const items = packingDraft.items || [];
+  return "Черновик: " + fmt(items.length) + " строк, нужно " + fmt(_footSum(items, "need_qty")) +
+    ", в упаковку " + fmt(_footSum(items, "pack_qty")) +
+    ". Файл остатков: " + (packingDraft.stock_file || "") + packingFilterNote();
+}
+function packingSetPack(idx, value) {
+  const it = packingDraft && packingDraft.items[idx];
+  if (!it) return;
+  const max = Math.max(0, Math.min(Number(it.available_qty) || 0, Number(it.need_qty) || 0));
+  it.pack_qty = Math.max(0, Math.min(Number(value) || 0, max));
+  it.allocation = packingAllocate(it.pack_qty, packingCodes());
+  it.status = packingStatusKey(it);
+  packingMsg(packingDraftSummary());
+  renderPackingDraftTable();
+}
 function renderPackingDraftTable() {
   const wrap = $("#packingTable");
   if (!wrap) return;
+  // Delegation: pagedTable пересобирает DOM при сортировке/фильтре, поэтому
+  // обработчики нельзя вешать на конкретные input-ы после каждой отрисовки.
+  if (!wrap._packBound) {
+    wrap._packBound = true;
+    wrap.addEventListener("change", (ev) => {
+      const inp = ev.target;
+      if (!inp || !inp.dataset) return;
+      if (inp.dataset.packIdx != null) {
+        packingSetPack(Number(inp.dataset.packIdx), inp.value);
+      } else if (inp.dataset.allocIdx != null) {
+        const it = packingDraft && packingDraft.items[Number(inp.dataset.allocIdx)];
+        if (!it) return;
+        it.allocation = it.allocation || {};
+        it.allocation[inp.dataset.cab] = Math.max(0, Number(inp.value || 0));
+        it.allocation = packingNormalizeAlloc(it.allocation, packingCodes(), it.pack_qty);
+        renderPackingDraftTable();
+      }
+    });
+    wrap.addEventListener("click", (ev) => {
+      const btn = ev.target && ev.target.closest
+        ? ev.target.closest("button[data-pack-inc],button[data-pack-dec],button[data-pack-fill],button[data-pack-zero]")
+        : null;
+      if (!btn) return;
+      const d = btn.dataset;
+      if (d.packInc != null || d.packDec != null) {
+        const idx = Number(d.packInc != null ? d.packInc : d.packDec);
+        const it = packingDraft && packingDraft.items[idx];
+        if (!it) return;
+        packingSetPack(idx, it.pack_qty + (d.packInc != null ? 1 : -1));
+      } else if (d.packFill != null) {
+        const idx = Number(d.packFill);
+        const it = packingDraft && packingDraft.items[idx];
+        if (!it) return;
+        packingSetPack(idx, Math.min(it.need_qty, it.available_qty));
+      } else if (d.packZero != null) {
+        packingSetPack(Number(d.packZero), 0);
+      }
+    });
+  }
   if (!packingDraft || !packingDraft.items || !packingDraft.items.length) {
-    wrap.innerHTML = "<p class='muted'>Нет позиций для упаковки. Нажмите «Сформировать черновик».</p>";
+    setColViewDyn("wh-packing", []);
+    pagedTable(wrap, packingHeaders, [], null, "#packingTablePager", colViewPinKeys("wh-packing"), {
+      emptyText: "Нет позиций для упаковки. Нажмите «Сформировать черновик».",
+      colviewTab: "wh-packing",
+    });
     return;
   }
   const cabs = packingDraft.cabinets || [];
-  let h = "<table class='data-table'><thead><tr>" +
-    "<th>Артикул</th><th>Размер</th><th>Штрихкод</th><th>Нужно</th><th>В наличии</th><th>В упаковку</th>";
-  for (const c of cabs) h += `<th title="Распределение по связке">${escapeHtml(c.name || c.code)}</th>`;
-  h += "<th>Статус</th><th></th></tr></thead><tbody>";
-  packingDraft.items.forEach((it, idx) => {
-    it.allocation = packingNormalizeAlloc(it.allocation || {}, cabs.map(c=>c.code), it.pack_qty);
-    const status = it.pack_qty >= it.need_qty ? "ok" : (it.pack_qty > 0 ? "partial" : "missing");
-    it.status = status;
-    h += `<tr data-idx="${idx}">` +
-      `<td>${escapeHtml(it.article)}</td>` +
-      `<td>${escapeHtml(it.size || "—")}</td>` +
-      `<td>${escapeHtml(it.barcode || "")}</td>` +
-      `<td class="num">${it.need_qty}</td>` +
-      `<td class="num">${it.available_qty}</td>` +
-      `<td class="num"><div style="display:flex;gap:4px;align-items:center;justify-content:flex-end">` +
-        `<button class="btn btn-sm" data-pack-dec="${idx}" title="Убавить">−</button>` +
-        `<input type="number" min="0" max="${it.available_qty}" value="${it.pack_qty}" data-pack-idx="${idx}" style="width:64px">` +
-        `<button class="btn btn-sm" data-pack-inc="${idx}" title="Добавить">+</button>` +
-      `</div></td>`;
-    for (const c of cabs) {
-      const v = (it.allocation && it.allocation[c.code]) || 0;
-      h += `<td class="num"><input type="number" min="0" max="${it.pack_qty}" value="${v}" data-alloc-idx="${idx}" data-cab="${escapeHtml(c.code)}" style="width:72px"></td>`;
-    }
-    const stLabel = status === "ok" ? "ок" : (status === "partial" ? "частично" : "нет");
-    h += `<td>${stLabel}</td>` +
-      `<td><div style="display:flex;gap:4px"><button class="btn btn-sm" data-pack-fill="${idx}" title="Заполнить до максимума">max</button><button class="btn btn-sm" data-pack-zero="${idx}" title="Убрать из упаковки">0</button></div></td></tr>`;
+  const codes = cabs.map((c) => c.code);
+  const rows = packingDraft.items.map((it, idx) => {
+    it.allocation = packingNormalizeAlloc(it.allocation || {}, codes, it.pack_qty);
+    it.status = packingStatusKey(it);
+    const r = Object.assign({}, it, { _idx: idx });
+    for (const c of cabs) r["cab_" + c.code] = it.allocation[c.code] || 0;
+    return r;
   });
-  h += "</tbody></table>";
-  wrap.innerHTML = h;
-  const clampPack = (it, v) => Math.max(0, Math.min(Number(v||0), it.available_qty, it.need_qty));
-  const codes = cabs.map(c=>c.code);
-  wrap.querySelectorAll("[data-pack-idx]").forEach(inp => {
-    inp.addEventListener("change", e => {
-      const i = Number(e.target.dataset.packIdx);
-      const it = packingDraft.items[i];
-      it.pack_qty = clampPack(it, e.target.value);
-      it.allocation = packingAllocate(it.pack_qty, codes);
-      renderPackingDraftTable();
-    });
-  });
-  wrap.querySelectorAll("[data-pack-inc]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const it = packingDraft.items[Number(btn.dataset.packInc)];
-      it.pack_qty = clampPack(it, it.pack_qty + 1);
-      it.allocation = packingAllocate(it.pack_qty, codes);
-      renderPackingDraftTable();
-    });
-  });
-  wrap.querySelectorAll("[data-pack-dec]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const it = packingDraft.items[Number(btn.dataset.packDec)];
-      it.pack_qty = clampPack(it, it.pack_qty - 1);
-      it.allocation = packingAllocate(it.pack_qty, codes);
-      renderPackingDraftTable();
-    });
-  });
-  wrap.querySelectorAll("[data-alloc-idx]").forEach(inp => {
-    inp.addEventListener("change", e => {
-      const i = Number(e.target.dataset.allocIdx); const cab = e.target.dataset.cab;
-      const it = packingDraft.items[i]; it.allocation = it.allocation || {};
-      it.allocation[cab] = Math.max(0, Number(e.target.value||0));
-      it.allocation = packingNormalizeAlloc(it.allocation, codes, it.pack_qty);
-      renderPackingDraftTable();
-    });
-  });
-  wrap.querySelectorAll("[data-pack-fill]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const it = packingDraft.items[Number(btn.dataset.packFill)];
-      it.pack_qty = clampPack(it, Math.min(it.need_qty, it.available_qty));
-      it.allocation = packingAllocate(it.pack_qty, codes);
-      renderPackingDraftTable();
-    });
-  });
-  wrap.querySelectorAll("[data-pack-zero]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const it = packingDraft.items[Number(btn.dataset.packZero)];
-      it.pack_qty = 0;
-      it.allocation = packingAllocate(0, codes);
-      renderPackingDraftTable();
-    });
+  // Колонки связок меняются от черновика к черновику — регистрируем их как
+  // динамические, чтобы они появились в «Виде таблицы» и участвовали в
+  // закреплении/перестановке. Кнопки остаются всегда видимым хвостом.
+  const cabHeaders = cabs.map(packingCabHeader);
+  setColViewDyn("wh-packing", cabHeaders);
+  const headers = colViewHeaders("wh-packing", packingHeaders.concat(cabHeaders))
+    .concat([packingActionHeader]);
+  pagedTable(wrap, headers, rows, null, "#packingTablePager", colViewPinKeys("wh-packing"), {
+    footersFn: (list) => packingDraftFooters(list, headers),
+    colviewTab: "wh-packing",
   });
 }
 
@@ -15211,30 +15630,69 @@ async function commitPackingDraft() {
   const res = await apiPost("/packing/commit", { draft: packingDraft });
   packingMsg(`Готово: ${res.packing_file}. Списано ${res.pack_total} шт. Backup: ${res.backup_file}`);
   packingDraft = null; await renderPackingHistory();
-  const wrap = $("#packingTable"); if (wrap) wrap.innerHTML = "";
+  renderPackingDraftTable();
+}
+
+async function downloadPackingExcel() {
+  if (!packingDraft) { packingMsg("Сначала сформируйте черновик", true); return; }
+  packingMsg("Формирую Excel…");
+  try {
+    // Экспорт повторяет «Вид таблицы»: скрытые колонки не попадают в файл,
+    // порядок и колонки связок берутся из текущего черновика.
+    const cp = colViewParam("wh-packing").replace(/^cols=/, "");
+    const resp = await fetch("/api/packing/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draft: packingDraft, cols: cp }),
+    });
+    if (!resp.ok) {
+      let detail = "";
+      try { detail = (await resp.json()).detail || ""; } catch (e) { /* не JSON */ }
+      throw new Error(resp.status + " " + detail);
+    }
+    await downloadResponse(resp, "packing.xlsx");
+    const count = resp.headers.get("X-Count");
+    packingMsg("Excel выгружен" + (count != null ? " · строк: " + fmt(count) : "") + ". " + packingDraftSummary());
+  } catch (err) {
+    packingMsg("Ошибка экспорта: " + String(err.message || err), true);
+  }
 }
 
 async function renderPackingHistory() {
   const wrap = $("#packingHistoryTable");
   if (!wrap) return;
+  // Откат — в делегированном обработчике: pagedTable пересобирает строки при
+  // сортировке и фильтрации, поэтому кнопка не должна терять слушателя.
+  if (!wrap._revertBound) {
+    wrap._revertBound = true;
+    wrap.addEventListener("click", async (ev) => {
+      const btn = ev.target && ev.target.closest
+        ? ev.target.closest("button[data-packing-revert]") : null;
+      if (!btn) return;
+      const id = Number(btn.dataset.packingRevert);
+      if (!confirm("Откатить упаковочный лист #" + id + "? Будет восстановлен backup остатков, если файл не менялся.")) return;
+      try {
+        await apiPost("/packing/" + id + "/revert", {});
+        packingMsg("Упаковочный лист #" + id + " откачен.");
+        await renderPackingHistory();
+      } catch (e) { packingMsg(String(e.message || e), true); }
+    });
+  }
   const data = await api("/packing/history?limit=30");
   const items = data.items || [];
-  if (!items.length) { wrap.innerHTML = "<p class='muted'>Истории пока нет.</p>"; return; }
-  let h = "<table class='data-table'><thead><tr><th>ID</th><th>Дата</th><th>Статус</th><th>Позиций</th><th>В упаковку</th><th>Файл</th><th></th></tr></thead><tbody>";
-  for (const it of items) {
-    h += `<tr><td>${it.id}</td><td>${escapeHtml(it.created_at||"")}</td><td>${escapeHtml(it.status||"")}</td><td class="num">${it.count||0}</td><td class="num">${it.pack_total||0}</td><td title="${escapeHtml(it.packing_file||"")}">${escapeHtml((it.packing_file||"").split(/[/\\\\]/).pop())}</td>` +
-      `<td>${it.status==="committed"?`<button class="btn btn-sm" data-packing-revert="${it.id}">Откатить</button>`:""}</td></tr>`;
+  if (!items.length) {
+    pagedTable(wrap, packingHistoryHeaders, [], null, null, ["id"],
+      { emptyText: "Истории пока нет." });
+    return;
   }
-  h += "</tbody></table>";
-  wrap.innerHTML = h;
-  wrap.querySelectorAll("[data-packing-revert]").forEach(btn => {
-    btn.addEventListener("click", async () => {
-      const id = Number(btn.dataset.packingRevert);
-      if (!confirm(`Откатить упаковочный лист #${id}? Будет восстановлен backup остатков, если файл не менялся.`)) return;
-      try { await apiPost(`/packing/${id}/revert`, {}); packingMsg(`Упаковочный лист #${id} откачен.`); await renderPackingHistory(); }
-      catch (e) { packingMsg(String(e.message||e), true); }
+  const rows = items.map((it) => {
+    const full = String(it.packing_file || "");
+    return Object.assign({}, it, {
+      file: full.split(/[/\\]/).pop(),
+      file_path: full,
     });
   });
+  pagedTable(wrap, packingHistoryHeaders, rows, packingHistoryFooters(rows), null, ["id"]);
 }
 
 document.addEventListener("click", async (e) => {
@@ -15242,4 +15700,5 @@ document.addEventListener("click", async (e) => {
   if (t.id === "btnPackingDraft" || t.closest("#btnPackingDraft")) { try { await loadPackingDraft(); } catch(e2){ packingMsg(String(e2.message||e2), true); } }
   if (t.id === "btnPackingCommit" || t.closest("#btnPackingCommit")) { try { await commitPackingDraft(); } catch(e2){ packingMsg(String(e2.message||e2), true); } }
   if (t.id === "btnPackingRefreshHistory" || t.closest("#btnPackingRefreshHistory")) { try { await renderPackingHistory(); } catch(e2){ packingMsg(String(e2.message||e2), true); } }
+  if (t.id === "btnPackingExport" || t.closest("#btnPackingExport")) { try { await downloadPackingExcel(); } catch(e2){ packingMsg(String(e2.message||e2), true); } }
 });

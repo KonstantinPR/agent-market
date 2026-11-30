@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Market</title>
-<link rel="stylesheet" href="/static/style.css?v=92">
+<link rel="stylesheet" href="/static/style.css?v=96">
 </head>
 <body>
 <nav class="navbar">
@@ -617,18 +617,45 @@
 
     <section id="tab-wh-packing" class="pane">
     <div class="toolbar">
-      <input type="date" id="packingFrom" title="Начало периода продаж для расчёта потребности WB to_sort">
-      <input type="date" id="packingTo" title="Конец периода продаж для расчёта потребности WB to_sort">
-      <label title="Горизонт запаса: сколько дней покрывать спросом при расчёте потребности">Запас, дн <input type="number" id="packingTargetDays" value="30" min="1" max="365" style="width:110px"></label>
-      <label title="Добавить Ozon в черновик упаковки. Сейчас MVP считает в первую очередь WB to_sort."><input type="checkbox" id="packingIncludeOzon"> Ozon</label>
+      <input id="packingLike" placeholder="Артикул содержит… (напр. TIE) * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="packingArtsMenu">
+        <button type="button" class="btn" id="btnPackingArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="packingArtsPanel"></div>
+      </div>
+      <div class="view-menu" id="packingSettingsMenu">
+        <button type="button" class="btn" id="btnPackingSettings" title="Настройки черновика: период продаж, горизонт запаса, Ozon">Настройки ▾</button>
+        <div class="view-menu-panel hidden" id="packingSettingsPanel">
+          <label>Период
+            <select id="packingPreset" title="Быстрый выбор периода: последние 2 недели, месяц, квартал, год">
+              <option value="">— свой —</option>
+              <option value="14">Последние 2 недели</option>
+              <option value="30">Последний месяц</option>
+              <option value="90">Последний квартал</option>
+              <option value="365">Последний год</option>
+            </select>
+          </label>
+          <label>С <input type="date" id="packingFrom" title="Начало периода продаж для расчёта потребности WB to_sort"></label>
+          <label>По <input type="date" id="packingTo" title="Конец периода продаж для расчёта потребности WB to_sort"></label>
+          <label title="Горизонт запаса: сколько дней покрывать спросом при расчёте потребности">Запас, дн <input type="number" id="packingTargetDays" value="30" min="1" max="365" style="width:110px"></label>
+          <label title="Добавить Ozon в черновик упаковки. Сейчас MVP считает в первую очередь WB to_sort."><input type="checkbox" id="packingIncludeOzon"> Ozon</label>
+        </div>
+      </div>
       <button class="btn primary" id="btnPackingDraft" title="Рассчитать черновик: WB to_sort из «Потребности в товаре» по размерам, сопоставление с ОСТАТКИ.xlsx">Сформировать черновик</button>
       <button class="btn" id="btnPackingCommit" title="Создать Excel 00N_YYYY-MM-DD.xlsx, сохранить backup остатков в ОРИГИНАЛ и списать количество из ОСТАТКИ.xlsx">Создать файл и списать остатки</button>
       <button class="btn" id="btnPackingRefreshHistory" title="Обновить историю упаковочных листов из базы">История</button>
       <span class="tip" tabindex="0" role="tooltip">?<span class="tip-text">Черновик берёт WB `to_sort` из «Потребности в товаре» (вид «По размерам») и сопоставляет позиции с файлом ОСТАТКИ.xlsx из «Ссылки и хранилища → Остатки для упаковки». Матчинг: артикул+размер, затем штрихкод. Коммит: backup в `ОРИГИНАЛ`, упаковочный Excel `00N_YYYY-MM-DD.xlsx`, атомарное списание остатков. Откат возможен только если файл остатков не менялся после коммита.</span></span>
+      <span class="toolbar-right">
+        <button type="button" class="btn" id="btnPackingExport" title="Скачать текущий черновик в Excel: видимые колонки «Вид таблицы» и распределение по связкам">Экспорт в Excel</button>
+        <span id="packingTablePager"></span>
+        <div class="view-menu" id="whPackingViewMenu">
+          <button type="button" class="btn" id="btnwhPackingView" title="Показать, скрыть, закрепить и переставить колонки таблицы черновика">Вид таблицы &#9662;</button>
+          <div class="view-menu-panel hidden" id="whPackingViewPanel"></div>
+        </div>
+      </span>
     </div>
-    <div id="packingMsg" class="cab-storage-msg"></div>
     <div class="table-wrap" id="packingTable"></div>
     <h3 style="margin-top:16px">История упаковочных листов</h3>
+    <div class="toolbar" style="margin-top:0"><span id="packingHistoryTablePager"></span></div>
     <div class="table-wrap" id="packingHistoryTable"></div>
   </section>
 
@@ -1426,7 +1453,7 @@
     <div class="modal-body">
       <p class="hint" id="draftModalHint">Пиши как есть. После «ОК» заметка сохранится в «Черновики», а номер и текст попадут в буфер — вставь их агенту, он оформит тикет.</p>
       <div class="ticket-form">
-        <label>Текст задачи
+        <label><span>Текст задачи</span>
           <textarea id="draftText" rows="9" placeholder="Что сделать? Свободные мысли, контекст, ссылки…"></textarea>
         </label>
       </div>
@@ -1438,7 +1465,7 @@
   </div>
 </div>
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=226"></script>
+  <script src="/static/app.js?v=232"></script>
   <div id="xyzDrillModal" class="xyz-modal hidden">
     <div class="xyz-modal-backdrop" id="xyzDrillBackdrop"></div>
     <div class="xyz-modal-dialog" role="dialog" aria-modal="true">

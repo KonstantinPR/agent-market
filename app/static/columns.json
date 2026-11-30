@@ -285,6 +285,59 @@
     "wh_docs"
    ]
   },
+  "wh-packing": {
+   "storageKey": "whPackingCols",
+   "pinnable": true,
+   "modes": {
+    "default": {
+     "columns": [
+      {
+       "k": "article",
+       "label": "Артикул",
+       "def": true
+      },
+      {
+       "k": "name",
+       "label": "Наименование",
+       "def": false
+      },
+      {
+       "k": "size",
+       "label": "Размер",
+       "def": true
+      },
+      {
+       "k": "barcode",
+       "label": "Штрихкод",
+       "def": true
+      },
+      {
+       "k": "need_qty",
+       "label": "Нужно",
+       "def": true
+      },
+      {
+       "k": "available_qty",
+       "label": "В наличии",
+       "def": true
+      },
+      {
+       "k": "pack_qty",
+       "label": "В упаковку",
+       "def": true
+      },
+      {
+       "k": "status",
+       "label": "Статус",
+       "def": true
+      }
+     ]
+    }
+   },
+   "exportDicts": [
+    "export_packing_draft"
+   ]
+  },
   "wb-detail": {
    "storageKey": "wbDetailCols",
    "pinnable": true,
@@ -3649,6 +3702,11 @@
        "def": true
       },
       {
+       "k": "_shift",
+       "label": "Дельта сдвиг",
+       "def": true
+      },
+      {
        "k": "main_delta_pct",
        "label": "Влияние главной, %",
        "def": false
@@ -3851,6 +3909,11 @@
       {
        "k": "margin_pct_at_target",
        "label": "Маржа при цели, %",
+       "def": false
+      },
+      {
+       "k": "annual_yield_pct",
+       "label": "Доходн./год, %",
        "def": false
       },
       {
@@ -4103,6 +4166,11 @@
        "def": false
       },
       {
+       "k": "annual_yield_pct",
+       "label": "Доходн./год, %",
+       "def": false
+      },
+      {
        "k": "stock",
        "label": "Остаток",
        "def": true
@@ -4217,9 +4285,11 @@
       "target_vis",
       "margin_per_one",
       "delta_discount",
+      "_shift",
       "main_delta_pct",
       "avg_price",
       "margin_pct_at_target",
+      "annual_yield_pct",
       "price",
       "floor_price",
       "minpromo_price",
@@ -4351,6 +4421,40 @@
    {
     "k": "source",
     "label": "Источник"
+   }
+  ],
+  "export_packing_draft": [
+   {
+    "k": "article",
+    "label": "Артикул"
+   },
+   {
+    "k": "name",
+    "label": "Наименование"
+   },
+   {
+    "k": "size",
+    "label": "Размер"
+   },
+   {
+    "k": "barcode",
+    "label": "Штрихкод"
+   },
+   {
+    "k": "need_qty",
+    "label": "Нужно"
+   },
+   {
+    "k": "available_qty",
+    "label": "В наличии"
+   },
+   {
+    "k": "pack_qty",
+    "label": "В упаковку"
+   },
+   {
+    "k": "status",
+    "label": "Статус"
    }
   ],
   "wh_shipment_items": [
@@ -5279,6 +5383,10 @@
     "label": "Артикул"
    },
    {
+    "k": "_excl",
+    "label": "Не применять в WB"
+   },
+   {
     "k": "name",
     "label": "Наименование"
    },
@@ -5305,6 +5413,10 @@
    {
     "k": "delta_discount",
     "label": "Дельта скидки"
+   },
+   {
+    "k": "_shift",
+    "label": "Дельта сдвиг"
    },
    {
     "k": "main_delta_pct",
@@ -5393,6 +5505,10 @@
    {
     "k": "margin_pct_at_target",
     "label": "Маржа при цели, %"
+   },
+   {
+    "k": "annual_yield_pct",
+    "label": "Доходн./год, %"
    },
    {
     "k": "replenishable",
@@ -6857,6 +6973,10 @@
     {
       "k": "margin_pct_at_target",
       "label": "Маржа при цели, %"
+    },
+    {
+      "k": "annual_yield_pct",
+      "label": "Доходн./год, %"
     },
     {
       "k": "stock",

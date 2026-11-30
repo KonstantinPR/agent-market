@@ -38,6 +38,9 @@ DASH_HEADER_FIELD = {
 # упомянутые в её registerColView (колонки включаются другим чекбоксом).
 EXTRA_JS_HEADERS = {
     "products": ["productsStockHeaders"],
+    # Служебные колонки заданы отдельными объектами и подключены в
+    # pricingHeaders ссылками — парсер массивов их не видит.
+    "pricing": ["pricingExcludeHeader", "pricingShiftHeader"],
 }
 
 
@@ -69,6 +72,10 @@ def js_headers(js: str) -> dict:
     out = {}
     for m in re.finditer(r"(?:const|let|var)\s+(\w*Headers)\s*=\s*\[", js):
         out[m.group(1)] = _pairs(_balanced_block(js, m.end() - 1, "[", "]"))
+    # Одиночные служебные колонки объявляются объектами и включаются в общий
+    # headers ссылкой: их тоже нужно сверить с columns.json.
+    for m in re.finditer(r"(?:const|let|var)\s+(\w*Header)\s*=\s*\{", js):
+        out[m.group(1)] = _pairs(_balanced_block(js, m.end() - 1, "{", "}"))
     m = re.search(r"(?:const|let|var)\s+dashHeaders\s*=\s*\{", js)
     if m:
         obj = _balanced_block(js, m.end() - 1, "{", "}")
