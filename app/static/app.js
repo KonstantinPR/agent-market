@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "232";
+const UI_VERSION = "234";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -11059,12 +11059,12 @@ function batchPeriodLabel(r) {
 
 // ------------------------------------------------ массовые действия по связкам
 // Кнопка «Массовые действия» у связки в шапке: один прогон — обновление,
-// пересчёт автопилота, отправка коррекции цен и шаблон мин. цены автоакций
-// по выбранным связкам. Разрушающее действие (коррекция цен) подтверждается
-// предпросмотром с числом изменений по каждой связке.
+// акции WB, пересчёт автопилота, отправка коррекции цен и шаблон мин. цены
+// автоакций по выбранным связкам. Разрушающее действие (коррекция цен)
+// подтверждается предпросмотром с числом изменений по каждой связке.
 function batchActions() {
-  const ids = ["refresh", "recalc", "apply", "minpromo", "analytics", "detail_check"];
-  const map = { refresh: "batchRefresh", recalc: "batchRecalc", apply: "batchApply",
+  const ids = ["refresh", "promotions", "recalc", "apply", "minpromo", "analytics", "detail_check"];
+  const map = { refresh: "batchRefresh", promotions: "batchPromotions", recalc: "batchRecalc", apply: "batchApply",
                 minpromo: "batchMinpromo", analytics: "batchAnalytics",
                 detail_check: "batchDetailCheck" };
   return ids.filter((id) => { const el = $("#" + map[id]); return el && el.checked; });
@@ -11072,7 +11072,7 @@ function batchActions() {
 
 function initBatchMenu() {
   // Чекбоксы не запоминаем: при каждой загрузке apply/minpromo выключены.
-  for (const id of ["batchRefresh", "batchRecalc", "batchApply", "batchMinpromo", "batchAnalytics", "batchDetailCheck"]) {
+  for (const id of ["batchRefresh", "batchPromotions", "batchRecalc", "batchApply", "batchMinpromo", "batchAnalytics", "batchDetailCheck"]) {
     const el = $("#" + id);
     if (el) el.addEventListener("change", updateBatchHint);
   }
@@ -11175,11 +11175,15 @@ function updateBatchHint() {
   if (go) {
     go.title = "Запустить выбранные действия по выбранным связкам за период "
       + batchPeriodLabel(per) + (per.from_preset ? " (выбран в меню)" : " (из шапки)")
-      + ". Порядок: обновление → пересчёт → коррекция цен → шаблон минцены";
+      + ". Порядок: обновление → акции WB → пересчёт → коррекция цен → шаблон минцены";
   }
   const acts = batchActions();
   if (!acts.length) { hint.textContent = (period + "Выберите хотя бы одно действие").trim(); return; }
   if (acts.includes("apply")) { hint.textContent = (period + "Коррекция цен изменит цены в кабинетах").trim(); return; }
+  if (acts.includes("promotions")) {
+    hint.textContent = (period + "Акции WB обновятся из календаря акций и номенклатуры (потолок скидки)").trim();
+    return;
+  }
   if (acts.includes("analytics")) {
     hint.textContent = (period + "Файлы аналитики будут перезаписаны в папки Dropbox").trim();
     return;

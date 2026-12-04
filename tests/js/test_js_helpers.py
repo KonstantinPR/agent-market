@@ -766,7 +766,7 @@ assert.ok(/id="batchAnalytics"[^>]*\bchecked\b/.test(htmlSrc),
   "«Обновить аналитику на диск» включён по умолчанию");
 assert.ok(jsSrc.includes('"analytics"') && jsSrc.includes('"batchAnalytics"'),
   "batchActions() знает про действие analytics");
-assert.ok(/for \(const id of \["batchRefresh", "batchRecalc", "batchApply", "batchMinpromo", "batchAnalytics", "batchDetailCheck"\]\)/.test(jsSrc),
+assert.ok(/for \(const id of \["batchRefresh", "batchPromotions", "batchRecalc", "batchApply", "batchMinpromo", "batchAnalytics", "batchDetailCheck"\]\)/.test(jsSrc),
   "initBatchMenu подписывает batchAnalytics/batchDetailCheck на updateBatchHint");
 assert.ok(jsSrc.includes("const per = batchPeriodRange();") &&
   jsSrc.includes("date_from: per.date_from, date_to: per.date_to"),

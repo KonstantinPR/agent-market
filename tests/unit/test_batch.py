@@ -28,10 +28,11 @@ def _mk_job(job_id, steps):
 def test_actions_public_order_and_write_flag():
     acts = batch_service.actions_public()
     assert [a["id"] for a in acts] == [
-        "refresh", "recalc", "apply", "minpromo", "analytics", "detail_check"]
+        "refresh", "promotions", "recalc", "apply", "minpromo", "analytics", "detail_check"]
     by = {a["id"]: a for a in acts}
     assert by["apply"]["write"] is True
     assert by["refresh"]["write"] is False
+    assert by["promotions"]["write"] is False
     assert by["analytics"]["write"] is False
     assert by["detail_check"]["write"] is False
     assert all(a["label"] for a in acts)
@@ -41,6 +42,12 @@ def test_detail_check_is_wb_only_and_last():
     assert batch_service._ACTION_BY_ID["detail_check"].get("mp") == ("wb",)
     assert batch_service._normalize_actions(
         ["detail_check", "refresh"]) == ["refresh", "detail_check"]
+
+
+def test_promotions_is_wb_only_and_before_recalc():
+    assert batch_service._ACTION_BY_ID["promotions"].get("mp") == ("wb",)
+    assert batch_service._normalize_actions(
+        ["recalc", "promotions", "refresh"]) == ["refresh", "promotions", "recalc"]
 
 
 def test_minpromo_is_wb_only():

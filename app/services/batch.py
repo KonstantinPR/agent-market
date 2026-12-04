@@ -46,6 +46,7 @@ from app.services.cabinets import apply_search_path, pin_search_path
 #: маркетплейса (требует подтверждения), mp — на каких маркетплейсах применимо.
 ACTIONS = [
     {"id": "refresh", "label": "Обновить данные", "write": False},
+    {"id": "promotions", "label": "Обновить акции WB", "write": False, "mp": ("wb",)},
     {"id": "recalc", "label": "Пересчитать автопилот", "write": False},
     {"id": "apply", "label": "Отправить коррекцию цен", "write": True},
     {"id": "minpromo", "label": "Мин. цены автоакций", "write": False, "mp": ("wb",)},
@@ -549,6 +550,23 @@ def _do_detail_check(db: Session, info, date_from, date_to, step: dict) -> tuple
         f"{gaps['from']}…{gaps['to']}", len(missing))
 
 
+def _do_promotions(db: Session, info) -> tuple:
+    """Обновляет календарь акций WB и номенклатуру (потолок скидки).
+
+    Это те же данные, что кнопка «Обновить акции WB» в разделе
+    Прибыльность → Автопилот цен: regular-акции + planDiscount по
+    номенклатурам. Автоакции (у которых endpoint номенклатуры отвечает 422)
+    пропускаются самим refresh-сервисом. Нужны, чтобы R19/потолок скидки и
+    шаблон мин. цены автоакций считались по актуальным условиям акции.
+    """
+    if info.marketplace != "wb":
+        return ("только для WB — пропущено", 0)
+    res = refresh_service.pull_wb_promotions(db, write_db=True)
+    note = (f"акций: {res.get('count', 0)}, строк номенклатуры: {res.get('promo_nom_rows', 0)}"
+            f" · окно {res.get('window', '')}")
+    return (note, int(res.get('promo_nom_rows', 0) or res.get('count', 0) or 0))
+
+
 def minpromo_path(job_id: int, cab_id: int) -> Optional[Path]:
     job = _JOBS.get(job_id)
     if job is not None:
@@ -658,6 +676,8 @@ def _worker(job_id: int, acts: list, scope: str, include_detail: bool,
                         _run_step(
                             job, step,
                             lambda: _do_refresh(info, include_detail, step))
+                    elif aid == "promotions":
+                        _run_step(job, step, lambda: _do_promotions(db, info))
                     elif aid == "recalc":
                         _run_step(job, step, lambda: _do_recalc(db, info, settings))
                     elif aid == "apply":
