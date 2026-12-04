@@ -1907,7 +1907,7 @@ def test_responsive_css_manifest():
         ".ticket-actions-menu.open",
         "#ticketsBoard .ticket-col.ticket-col-selected",
         "#draftModal .modal-box",
-        "#draftModal #draftSave",
+        "#draftModal .modal-actions .btn",
         "#draftModal #draftText",
         ".tickets-board",
         ".ticket-close-form input",
@@ -1917,6 +1917,10 @@ def test_responsive_css_manifest():
         "в мобильном правиле скрывается весь label вместе с textarea")
     assert "#draftModal .ticket-form label, #draftModal #draftModalCancel" not in block, (
         "вернулось старое правило, прячущее поле заметки")
+    assert "#draftModalCancel" not in block, (
+        "в мобильной версии кнопка «Отмена» должна быть доступна")
+    assert "#draftModal .modal-actions .btn" in block, (
+        "мобильные кнопки «Отмена» и «Ок» должны стоять в один ряд")
     html = css_path.with_name("index.html").read_text(encoding="utf-8")
     assert "<label><span>Текст задачи</span>" in html, (
         "подпись поля должна быть отдельным span, иначе её скрытие спрячет textarea")
