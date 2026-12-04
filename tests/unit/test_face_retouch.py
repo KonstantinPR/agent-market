@@ -1,10 +1,28 @@
 # -*- coding: utf-8 -*-
 """«Обработка лиц»: разбор прогресса, сборка команды, варианты, валидация."""
 
+import sys
+import time
+import zipfile
+from pathlib import Path
+
 import pytest
 
 from app.config import settings
 from app.services import face_retouch as face
+
+FAKE_SCRIPT = '''
+import pathlib, sys
+
+args = sys.argv[1:]
+out = pathlib.Path(args[args.index("-o") + 1])
+out.mkdir(parents=True, exist_ok=True)
+(out / "preview").mkdir(exist_ok=True)
+(out / "preview" / "a__preview.jpg").write_bytes(b"jpg")
+(out / "a.jpg").write_bytes(b"jpg")
+print("[1/1] a.jpg  swap=1 faces=1  4.2s", flush=True)
+print('{"total": 1, "done": 1}')
+'''
 
 
 @pytest.fixture()
@@ -241,3 +259,30 @@ def test_second_job_rejected_while_running(pipeline):
             face.start_job(uploads=[("a.jpg", b"x")], variant="v1")
     finally:
         face._JOBS.pop(987654, None)
+
+
+# ------------------------------------------------------------- задание целиком
+
+
+def _wait(job_id, timeout=20.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        st = face.job_state(job_id)
+        if st and st["status"] != "running":
+            return st
+        time.sleep(0.05)
+    raise AssertionError("задание не завершилось")
+
+
+def test_upload_job_makes_zip_without_previews(pipeline, monkeypatch):
+    """Drop-зона: в ZIP только обработанные фото, без папки preview."""
+    pipeline["script"].write_text(FAKE_SCRIPT, encoding="utf-8")
+    monkeypatch.setattr(face, "python_exe", lambda: Path(sys.executable))
+    res = face.start_job(uploads=[("a.jpg", b"jpg-bytes")], variant="v1")
+    st = _wait(res["job_id"])
+    assert st["status"] == "done"
+    assert st["mode"] == "upload"
+    zpath = face.zip_path(res["job_id"])
+    assert zpath is not None and zpath.is_file()
+    assert zipfile.ZipFile(zpath).namelist() == ["a.jpg"]
+    face.clear_job_dir(res["job_id"])

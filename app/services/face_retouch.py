@@ -586,10 +586,15 @@ def _run_worker(job_id: int, sources: list, out_dir: Path,
 
 
 def _zip_folder(src: Path, dst: Path) -> None:
+    """Собирает результат задания в ZIP.
+
+    ``--preview`` пишет рядом подпапку ``preview`` с картинками «до/после»;
+    в архив они не попадают — пользователь ждёт только свои обработанные фото.
+    """
     dst.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(src.rglob("*")):
-            if p.is_file():
+            if p.is_file() and "preview" not in p.relative_to(src).parts:
                 z.write(p, p.relative_to(src).as_posix())
 
 
