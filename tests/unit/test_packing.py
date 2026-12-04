@@ -111,3 +111,44 @@ def test_normalize_allocation_caps_to_pack_qty():
     norm = packing.normalize_allocation(alloc, codes, 5)
     assert sum(norm.values()) == 5
     assert norm["ip_prudnikov_wb"] <= 3 and norm["oo_joinco"] <= 3 and norm["ip_prudnikov"] <= 3
+
+
+def test_export_draft_frame_columns_and_visibility():
+    draft = {
+        "date_to": "2026-11-30",
+        "cabinets": [
+            {"code": "ip_prudnikov_wb", "name": "ИП WB"},
+            {"code": "oo_joinco", "name": "ООО"},
+        ],
+        "items": [{
+            "article": "A1", "name": "Товар A1", "size": "42", "barcode": "111",
+            "need_qty": 3, "available_qty": 5, "pack_qty": 2,
+            "allocation": {"ip_prudnikov_wb": 1, "oo_joinco": 1},
+            "status": "partial",
+        }],
+    }
+    df = packing.export_draft_frame(draft)
+    assert list(df.columns) == [
+        "Артикул", "Наименование", "Размер", "Штрихкод", "Нужно", "В наличии",
+        "В упаковку", "В ИП WB", "В ООО", "Статус",
+    ]
+    assert df.iloc[0]["Артикул"] == "A1"
+    assert df.iloc[0]["В ИП WB"] == 1
+    sub = packing.export_draft_frame(draft, "article,pack_qty,cab_oo_joinco")
+    assert list(sub.columns) == ["Артикул", "В упаковку", "В ООО"]
+
+
+def test_build_draft_passes_articles_to_replenish(db, tmp_path, monkeypatch):
+    _setup_stock(db, tmp_path, monkeypatch)
+    seen = {}
+
+    def fake_replenish(*args, **kwargs):
+        seen.update(kwargs)
+        return {"rows": [], "meta": {}}
+
+    monkeypatch.setattr(packing.replenish_service, "replenish_rows", fake_replenish)
+    packing.build_draft(
+        db, date_from=date(2026, 1, 1), date_to=date(2026, 1, 31),
+        articles={"A1"},
+    )
+    assert seen["articles"] == {"A1"}

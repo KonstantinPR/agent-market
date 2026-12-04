@@ -25,7 +25,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models
-from app.services import replenish as replenish_service, storage_settings
+from app.services import excel_io, replenish as replenish_service, storage_settings
+from app.services.columns import export_cols
 
 STOCK_FILE_NAME = "ОСТАТКИ.xlsx"
 ORIGINAL_DIR_NAME = "ОРИГИНАЛ"
@@ -195,6 +196,7 @@ def build_draft(
     max_per_size: int = 0,
     rehab_units: int = 0,
     article_like: Optional[str] = None,
+    articles: Optional[set[str]] = None,
     cabinet_codes: Optional[list[str]] = None,
     include_ozon: bool = False,
 ) -> dict:
@@ -208,6 +210,7 @@ def build_draft(
         target_days=target_days, sort="urgency", view="sizes",
         marketplace=None if include_ozon else "wb",
         article_like=article_like,
+        articles=articles,
         wish=wish, wish_step=wish_step,
         max_per_size=max_per_size, rehab_units=rehab_units,
     )
@@ -330,16 +333,18 @@ def _next_packing_name(folder: Path, day: date) -> str:
 
 
 def _write_packing_excel(path: Path, draft: dict, items: list[dict], cabinets: list[dict]) -> None:
-    header = ["Артикул", "Наименование", "Размер", "Штрихкод", "Нужно", "В наличии", "В упаковку"]
+    # Базовые подписи — из columns.json (единый источник вместе с «Видом таблицы»).
+    # Статус в Excel традиционно идёт после колонок связок, поэтому достаём его
+    # из словаря отдельно; копия нужна, чтобы не портить кэш export_cols().
+    base = dict(export_cols("export_packing_draft"))
+    status_label = base.pop("status", "Статус")
+    header = list(base.values())
     for c in cabinets:
         header.append(f"В {c.get('name') or c.get('code')}")
-    header += ["Статус"]
+    header.append(status_label)
     rows = []
     for it in items:
-        row = [
-            it.get("article", ""), it.get("name", ""), it.get("size", ""), it.get("barcode", ""),
-            int(it.get("need_qty") or 0), int(it.get("available_qty") or 0), int(it.get("pack_qty") or 0),
-        ]
+        row = [it.get(k, "") for k in base]
         alloc = it.get("allocation") or {}
         for c in cabinets:
             row.append(int(alloc.get(c.get("code"), 0) or 0))
@@ -348,6 +353,39 @@ def _write_packing_excel(path: Path, draft: dict, items: list[dict], cabinets: l
     df = pd.DataFrame(rows, columns=header)
     with pd.ExcelWriter(path, engine="openpyxl") as w:
         df.to_excel(w, sheet_name="Упаковочный лист", index=False)
+
+
+def export_draft_frame(draft: dict, cols: Optional[str] = None) -> pd.DataFrame:
+    """Excel-витрина черновика для кнопки «Экспорт в Excel».
+
+    Порядок и подписи базовых колонок берутся из columns.json (тот же источник,
+    что и «Вид таблицы»); колонки связок добавляются по текущему черновику.
+    ``cols`` — CSV видимых ключей из colViewParam(): скрытые колонки в файл
+    не попадают, порядок сохраняется.
+    """
+    base = dict(export_cols("export_packing_draft"))
+    status_label = base.pop("status", "Статус")
+    cabinets = draft.get("cabinets") or []
+    rename = dict(base)
+    for cab in cabinets:
+        code = str(cab.get("code") or "")
+        if code:
+            rename["cab_" + code] = f"В {cab.get('name') or code}"
+    # Статус — хвост, как и в таблице: после всех колонок связок.
+    rename["status"] = status_label
+    rows = []
+    for it in draft.get("items") or []:
+        row = {k: it.get(k, "") for k in base}
+        alloc = it.get("allocation") or {}
+        for cab in cabinets:
+            code = str(cab.get("code") or "")
+            if code:
+                row["cab_" + code] = int(alloc.get(code, 0) or 0)
+        row["status"] = it.get("status", "")
+        rows.append(row)
+    df = pd.DataFrame(rows, columns=list(rename.keys()))
+    df, ru = excel_io.project_export(df, rename, cols)
+    return df.rename(columns=ru)
 
 
 def _atomic_write_excel(path: Path, df: pd.DataFrame, sheet_name: str = "Остатки") -> str:

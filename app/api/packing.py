@@ -3,10 +3,16 @@
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api._common import _parse_window400, get_db
-from app.services import packing as packing_service
+from app.api._common import (
+    XLSX_MEDIA,
+    _parse_window400,
+    article_tokens_service,
+    get_db,
+)
+from app.services import excel_io, packing as packing_service
 
 router = APIRouter()
 
@@ -21,6 +27,7 @@ def api_packing_draft(
     max_per_size: int = Query(0, ge=0),
     rehab_units: int = Query(0, ge=0),
     article_like: Optional[str] = Query(None),
+    articles: Optional[str] = Query(None, description="CSV списка «Артикулы» (артикулы/баркоды/nmID/Ozon), как в детализациях"),
     cabinet_codes: Optional[str] = Query(None, description="CSV кодов связок"),
     include_ozon: int = Query(0),
     db: Session = Depends(get_db),
@@ -30,7 +37,10 @@ def api_packing_draft(
             raise HTTPException(status_code=400, detail="Укажите период: date_from и date_to")
         from_, to_ = _parse_window400(date_from, date_to)
         codes = [c.strip() for c in (cabinet_codes or "").split(",") if c.strip()] or None
-        return packing_service.build_draft(
+        tokens = article_tokens_service.split_tokens(articles)
+        arts, matched = article_tokens_service.resolve_articles(db, tokens) \
+            if tokens else (None, set())
+        draft = packing_service.build_draft(
             db,
             date_from=from_,
             date_to=to_,
@@ -40,9 +50,18 @@ def api_packing_draft(
             max_per_size=max_per_size,
             rehab_units=rehab_units,
             article_like=article_like,
+            articles=arts,
             cabinet_codes=codes,
             include_ozon=bool(include_ozon),
         )
+        if tokens:
+            up_all = {t.upper() for t in tokens}
+            draft["articles"] = {
+                "tokens": len(tokens),
+                "matched": len(up_all & {m.upper() for m in matched}),
+                "unmatched": sorted(up_all - {m.upper() for m in matched})[:50],
+            }
+        return draft
     except packing_service.PackingError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -59,6 +78,24 @@ def api_packing_commit(payload: dict = Body(...), db: Session = Depends(get_db))
 @router.get("/packing/history")
 def api_packing_history(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
     return {"items": packing_service.list_packing_lists(db, limit=limit)}
+
+
+@router.post("/packing/export")
+def api_packing_export(payload: dict = Body(...)):
+    """Скачать текущий черновик в Excel без списания остатков."""
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else payload
+    cols = payload.get("cols") or None
+    df = packing_service.export_draft_frame(draft, cols)
+    buf = excel_io.df_to_excel_stream(df, "Упаковочный лист")
+    label = "".join(ch for ch in str(draft.get("date_to") or "draft") if ch.isdigit() or ch == "-") or "draft"
+    return StreamingResponse(
+        buf,
+        media_type=XLSX_MEDIA,
+        headers={
+            "Content-Disposition": f'attachment; filename="packing_{label}.xlsx"',
+            "X-Count": str(len(df)),
+        },
+    )
 
 
 @router.get("/packing/{packing_id}")

@@ -182,6 +182,7 @@ POST /api/tickets/{tid}/reopen
 POST /api/tickets/{tid}/start
 POST /api/tickets/{tid}/unblock
 POST /api/packing/commit
+POST /api/packing/export
 POST /api/packing/{packing_id}/revert
 POST /api/warehouse/counterparties
 POST /api/warehouse/docs
