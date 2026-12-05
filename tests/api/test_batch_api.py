@@ -71,7 +71,8 @@ def test_batch_actions_endpoint(api_client):
     assert r.status_code == 200
     body = r.json()
     assert [a["id"] for a in body["actions"]] == [
-        "refresh", "promotions", "recalc", "apply", "minpromo", "analytics", "detail_check"]
+        "refresh", "promotions", "recalc", "apply", "minpromo", "analytics",
+        "detail_check", "packing"]
     assert set(body["scopes"]) == {"all", "active", "main"}
 
 

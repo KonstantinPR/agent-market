@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "234";
+const UI_VERSION = "235";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -4290,6 +4290,9 @@ const packingHeaders = [
   { k: "need_qty", label: "Нужно", num: true, render: cellFmts.int, tip: "Потребность за выбранный период с учётом горизонта запаса. Это верхняя граница для «В упаковку»." },
   { k: "available_qty", label: "В наличии", num: true, render: cellFmts.int, tip: "Остаток из ОСТАТКИ.xlsx по артикулу и размеру, сложенный по всем совпавшим строкам." },
   { k: "pack_qty", label: "В упаковку", num: true, render: packingPackCell, tip: "Редактируемое количество. Кнопки и поле меняют число; распределение по связкам пересчитывается автоматически." },
+  { k: "sells", label: "Продано шт.", num: true, render: cellFmts.int, tip: "Нетто-продажи этого размера за период черновика: продажи − возвраты (wb_net). Прибыль и маржа считаются по артикулу за то же окно." },
+  { k: "margin", label: "Прибыль", num: true, render: cellFmts.moneyCls, tip: "Прибыль артикула за период (₽): Доход − расходы МП − себестоимость × продано. Значение артикульное и повторяется на всех его размерах." },
+  { k: "margin_gross", label: "Маржа до себестоимости", num: true, render: cellFmts.moneyCls, tip: "Маржа до себестоимости артикула за период (₽): Доход − расходы маркетплейса (логистика, хранение, услуги), ещё БЕЗ себестоимости. Артикульное, повторяется на размерах." },
   { k: "status", label: "Статус", render: packingStatusCell, tip: "ок — нужно покрыто полностью, частично — упаковываем часть, нет — остатка нет." },
 ];
 function packingCabHeader(cab) {
@@ -4319,7 +4322,9 @@ function packingDraftFooters(rows, headers) {
   if (!rows || !rows.length) return null;
   const out = {};
   for (const h of headers || []) {
-    if (h.num && (["need_qty", "available_qty", "pack_qty"].includes(h.k) || h.k.indexOf("cab_") === 0)) {
+    // Прибыль/маржа артикульные — в футере не суммируются (задвоятся по
+    // размерам). «Продано шт.» — размерное, итог корректен.
+    if (h.num && (["need_qty", "available_qty", "pack_qty", "sells"].includes(h.k) || h.k.indexOf("cab_") === 0)) {
       out[h.k] = _footSum(rows, h.k);
     }
   }
@@ -11063,16 +11068,16 @@ function batchPeriodLabel(r) {
 // автоакций по выбранным связкам. Разрушающее действие (коррекция цен)
 // подтверждается предпросмотром с числом изменений по каждой связке.
 function batchActions() {
-  const ids = ["refresh", "promotions", "recalc", "apply", "minpromo", "analytics", "detail_check"];
+  const ids = ["refresh", "promotions", "recalc", "apply", "minpromo", "analytics", "detail_check", "packing"];
   const map = { refresh: "batchRefresh", promotions: "batchPromotions", recalc: "batchRecalc", apply: "batchApply",
                 minpromo: "batchMinpromo", analytics: "batchAnalytics",
-                detail_check: "batchDetailCheck" };
+                detail_check: "batchDetailCheck", packing: "batchPacking" };
   return ids.filter((id) => { const el = $("#" + map[id]); return el && el.checked; });
 }
 
 function initBatchMenu() {
   // Чекбоксы не запоминаем: при каждой загрузке apply/minpromo выключены.
-  for (const id of ["batchRefresh", "batchPromotions", "batchRecalc", "batchApply", "batchMinpromo", "batchAnalytics", "batchDetailCheck"]) {
+  for (const id of ["batchRefresh", "batchPromotions", "batchRecalc", "batchApply", "batchMinpromo", "batchAnalytics", "batchDetailCheck", "batchPacking"]) {
     const el = $("#" + id);
     if (el) el.addEventListener("change", updateBatchHint);
   }
@@ -11175,7 +11180,8 @@ function updateBatchHint() {
   if (go) {
     go.title = "Запустить выбранные действия по выбранным связкам за период "
       + batchPeriodLabel(per) + (per.from_preset ? " (выбран в меню)" : " (из шапки)")
-      + ". Порядок: обновление → акции WB → пересчёт → коррекция цен → шаблон минцены";
+      + ". Порядок: обновление → акции WB → пересчёт → коррекция цен → шаблон минцены"
+      + " → аналитика → детализации → упаковочный лист";
   }
   const acts = batchActions();
   if (!acts.length) { hint.textContent = (period + "Выберите хотя бы одно действие").trim(); return; }
@@ -11191,6 +11197,11 @@ function updateBatchHint() {
   if (acts.includes("detail_check")) {
     hint.textContent = (period + "Проверка детализаций сверяется с WB (finance-API); "
       + "пропущенные отчёты догрузятся — это может занять несколько минут").trim();
+    return;
+  }
+  if (acts.includes("packing")) {
+    hint.textContent = (period + "Упаковочный лист будет записан на Google Drive в ОБЩИЕ/АНАЛИТИКА "
+      + "по каждой WB-связке").trim();
     return;
   }
   hint.textContent = period.trim();

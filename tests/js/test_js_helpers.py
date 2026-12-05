@@ -766,8 +766,8 @@ assert.ok(/id="batchAnalytics"[^>]*\bchecked\b/.test(htmlSrc),
   "«Обновить аналитику на диск» включён по умолчанию");
 assert.ok(jsSrc.includes('"analytics"') && jsSrc.includes('"batchAnalytics"'),
   "batchActions() знает про действие analytics");
-assert.ok(/for \(const id of \["batchRefresh", "batchPromotions", "batchRecalc", "batchApply", "batchMinpromo", "batchAnalytics", "batchDetailCheck"\]\)/.test(jsSrc),
-  "initBatchMenu подписывает batchAnalytics/batchDetailCheck на updateBatchHint");
+assert.ok(/for \(const id of \["batchRefresh", "batchPromotions", "batchRecalc", "batchApply", "batchMinpromo", "batchAnalytics", "batchDetailCheck", "batchPacking"\]\)/.test(jsSrc),
+  "initBatchMenu подписывает batchAnalytics/batchDetailCheck/batchPacking на updateBatchHint");
 assert.ok(jsSrc.includes("const per = batchPeriodRange();") &&
   jsSrc.includes("date_from: per.date_from, date_to: per.date_to"),
   "startBatch передаёт период массовых действий (из шапки или выбранный в меню)");
@@ -808,6 +808,16 @@ assert.ok(apiSrc.includes("date_from=payload.get(\"date_from\")"),
   "api /batch/run прокидывает date_from в сервис");
 assert.ok(jsSrc.includes("Файлы аналитики будут перезаписаны"),
   "подсказка про перезапись файлов аналитики");
+
+// «Массовые действия → Упаковочный лист на диск».
+assert.ok(htmlSrc.includes('id="batchPacking"'),
+  "в меню массовых действий есть чекбокс batchPacking");
+assert.ok(/id="batchPacking"[^>]*\bchecked\b/.test(htmlSrc),
+  "«Упаковочный лист на диск» включён по умолчанию");
+assert.ok(jsSrc.includes('packing: "batchPacking"'),
+  "batchActions() знает про действие packing");
+assert.ok(jsSrc.includes("Упаковочный лист будет записан на Google Drive"),
+  "подсказка про запись упаковочного листа на Диск");
 
 // «Массовые действия»: строка «Последняя загрузка» и история прогонов.
 assert.ok(htmlSrc.includes('id="batchLast"') && htmlSrc.includes('id="batchLastVal"'),

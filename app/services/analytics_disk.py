@@ -256,6 +256,21 @@ def _archive_existing(folder: Path, fname: str) -> Optional[Path]:
     return dest
 
 
+def save_report(folder: Path, fname: str, data: bytes) -> Path:
+    """Записывает файл отчёта: прежняя версия — в ARCHIVE, замена атомарная.
+
+    Общая точка для отчётов аналитики и упаковочного листа: папка создаётся,
+    старый файл уезжает в ``ARCHIVE/<stem>_archive<suffix>`` (перезаписывается),
+    новый пишется через ``.tmp`` и ``shutil.move``.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    _archive_existing(folder, fname)
+    tmp = folder / (fname + ".tmp")
+    tmp.write_bytes(data)
+    shutil.move(str(tmp), str(folder / fname))
+    return folder / fname
+
+
 def write_reports(db: Session, info, date_from, date_to, root: Optional[str] = None) -> dict:
     """Формирует и перезаписывает Excel-отчёты связки в её папку Dropbox.
 
@@ -281,10 +296,7 @@ def write_reports(db: Session, info, date_from, date_to, root: Optional[str] = N
         df = fn(db, from_, to_)
         data = _df_to_bytes(df, sheet, export_name, period=period)
         # Прежняя версия — в ARCHIVE (перезаписывается при следующем запуске).
-        _archive_existing(folder, fname)
-        tmp = folder / (fname + ".tmp")
-        tmp.write_bytes(data)
-        shutil.move(str(tmp), str(folder / fname))  # атомарная замена
+        save_report(folder, fname, data)
         files.append(fname)
         rows += int(len(df))
     if not files:

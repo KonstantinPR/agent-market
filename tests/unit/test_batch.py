@@ -28,14 +28,55 @@ def _mk_job(job_id, steps):
 def test_actions_public_order_and_write_flag():
     acts = batch_service.actions_public()
     assert [a["id"] for a in acts] == [
-        "refresh", "promotions", "recalc", "apply", "minpromo", "analytics", "detail_check"]
+        "refresh", "promotions", "recalc", "apply", "minpromo", "analytics",
+        "detail_check", "packing"]
     by = {a["id"]: a for a in acts}
     assert by["apply"]["write"] is True
     assert by["refresh"]["write"] is False
     assert by["promotions"]["write"] is False
     assert by["analytics"]["write"] is False
     assert by["detail_check"]["write"] is False
+    assert by["packing"]["write"] is False
     assert all(a["label"] for a in acts)
+
+
+def test_packing_is_wb_only_and_last():
+    assert batch_service._ACTION_BY_ID["packing"].get("mp") == ("wb",)
+    assert batch_service._normalize_actions(
+        ["packing", "refresh"]) == ["refresh", "packing"]
+
+
+def test_do_packing_builds_draft_and_writes_file(monkeypatch):
+    seen = {}
+
+    def _build(db, **kw):
+        seen.update(kw)
+        return {"items": [1, 2]}
+
+    monkeypatch.setattr(batch_service.packing_service, "build_draft", _build)
+    monkeypatch.setattr(
+        batch_service.packing_service, "export_draft_to_analytics",
+        lambda db, draft, info, root=None: {
+            "folder": "E:/Мой диск/ОБЩИЕ/АНАЛИТИКА",
+            "file": "Упаковочный лист (ip_prudnikov_wb).xlsx",
+            "rows": len(draft["items"])})
+    info = _Info(1, "Связка", "wb", "Фирма")
+    note, rows = batch_service._do_packing(
+        None, info, "2026-09-01", "2026-09-30")
+    assert rows == 2
+    assert "Упаковочный лист (ip_prudnikov_wb).xlsx" in note
+    assert "АНАЛИТИКА" in note
+    # В build_draft уходят разобранные даты и окно по умолчанию.
+    assert str(seen["date_from"]) == "2026-09-01"
+    assert str(seen["date_to"]) == "2026-09-30"
+
+
+def test_do_packing_skips_ozon():
+    info = _Info(2, "Связка Ozon", "ozon", "Фирма")
+    note, rows = batch_service._do_packing(
+        None, info, "2026-09-01", "2026-09-30")
+    assert rows == 0
+    assert "только для WB" in note
 
 
 def test_detail_check_is_wb_only_and_last():

@@ -3,8 +3,9 @@
 
 Один запуск прогоняет выбранные действия по списку связок в правильном порядке:
 
-    обновление данных → пересчёт автопилота → отправка коррекции цен →
-    шаблон мин. цены автоакций
+    обновление данных → акции WB → пересчёт автопилота → отправка коррекции
+    цен → шаблон мин. цены автоакций → аналитика → детализации → упаковочный
+    лист
 
 Связки обрабатываются по очереди, главная — первой (чтобы зависимые связки,
 когда включён follow_main, успели увидеть свежую рекомендацию главной). Каждое
@@ -37,10 +38,12 @@ from app.database import SessionLocal
 from app.providers import factory as provider_factory
 from app.services import analytics_disk as analytics_disk_service
 from app.services import cabinets as cabinet_service
+from app.services import packing as packing_service
 from app.services import pricing as pricing_service
 from app.services import pricing_ozon as pricing_ozon_service
 from app.services import refresh as refresh_service
 from app.services.cabinets import apply_search_path, pin_search_path
+from app.services.window import parse_window
 
 #: Действия пайплайна в порядке выполнения. write — реальная запись в API
 #: маркетплейса (требует подтверждения), mp — на каких маркетплейсах применимо.
@@ -53,6 +56,8 @@ ACTIONS = [
     {"id": "analytics", "label": "Обновить аналитику на диск", "write": False},
     {"id": "detail_check", "label": "Проверить пропущенные детализации",
      "write": False, "mp": ("wb",)},
+    {"id": "packing", "label": "Упаковочный лист на диск", "write": False,
+     "mp": ("wb",)},
 ]
 
 _ACTION_BY_ID = {a["id"]: a for a in ACTIONS}
@@ -550,6 +555,23 @@ def _do_detail_check(db: Session, info, date_from, date_to, step: dict) -> tuple
         f"{gaps['from']}…{gaps['to']}", len(missing))
 
 
+def _do_packing(db: Session, info, date_from, date_to) -> tuple:
+    """Упаковочный лист связки → Excel на Google Drive (ОБЩИЕ/АНАЛИТИКА).
+
+    Черновик считается под search_path связки (её продажи), поэтому у каждой
+    WB-связки свой файл с кодом в имени. Остатки не списываются — только файл.
+    """
+    if info.marketplace != "wb":
+        return ("только для WB — пропущено", 0)
+    from_, to_ = parse_window(date_from, date_to)
+    draft = packing_service.build_draft(db, date_from=from_, date_to=to_)
+    res = packing_service.export_draft_to_analytics(db, draft, info)
+    return (
+        f"{res['file']} · строк: {res['rows']} · {res['folder']}",
+        res["rows"],
+    )
+
+
 def _do_promotions(db: Session, info) -> tuple:
     """Обновляет календарь акций WB и номенклатуру (потолок скидки).
 
@@ -698,6 +720,10 @@ def _worker(job_id: int, acts: list, scope: str, include_detail: bool,
                             job, step,
                             lambda: _do_detail_check(
                                 db, info, date_from, date_to, step))
+                    elif aid == "packing":
+                        _run_step(
+                            job, step,
+                            lambda: _do_packing(db, info, date_from, date_to))
             except Exception as e:  # noqa: BLE001
                 cab["status"] = "failed"
                 cab.setdefault("error", str(e)[:300])

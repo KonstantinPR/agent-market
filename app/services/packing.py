@@ -25,11 +25,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models
+from app.services import analytics_disk as analytics_disk_service
 from app.services import excel_io, replenish as replenish_service, storage_settings
 from app.services.columns import export_cols
 
 STOCK_FILE_NAME = "ОСТАТКИ.xlsx"
 ORIGINAL_DIR_NAME = "ОРИГИНАЛ"
+#: Подпапка общих файлов на Google Drive и папка для упаковочных листов.
+ANALYTICS_SUBDIR = "АНАЛИТИКА"
 
 # Колонки остатков: принимаем распространённые русские/английские варианты.
 _STOCK_COLS = {
@@ -242,6 +245,11 @@ def build_draft(
             "ship_oz": ship_oz if include_ozon else 0,
             "available_qty": avail,
             "pack_qty": pack,
+            # Экономика артикула за окно: margin/margin_gross повторяются на
+            # всех размерах (как в «Пополнении»), sells — нетто по размеру.
+            "margin": round(float(r.get("margin") or 0), 2),
+            "margin_gross": round(float(r.get("margin_gross") or 0), 2),
+            "sells": int(r.get("wb_net") or 0),
             "allocation": alloc,
             "stock_rows": matched,
             "status": "ok" if avail >= need else ("partial" if avail > 0 else "missing"),
@@ -386,6 +394,51 @@ def export_draft_frame(draft: dict, cols: Optional[str] = None) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=list(rename.keys()))
     df, ru = excel_io.project_export(df, rename, cols)
     return df.rename(columns=ru)
+
+
+def draft_excel_bytes(draft: dict, cols: Optional[str] = None) -> bytes:
+    """Excel-файл черновика: лист «Упаковочный лист» + лист-метка периода.
+
+    Метка периода — как у отчётов аналитики (``ДД.ММ.ГГГГ-ДД.ММ.ГГГГ``), чтобы
+    по открытой книге было видно, за какое окно посчитаны экономические поля.
+    """
+    df = export_draft_frame(draft, cols)
+    sheets = {"Упаковочный лист": df}
+    try:
+        from_ = date.fromisoformat(str(draft.get("date_from") or ""))
+        to_ = date.fromisoformat(str(draft.get("date_to") or ""))
+        sheets[analytics_disk_service.period_sheet_name(from_, to_)] = pd.DataFrame()
+    except ValueError:
+        pass
+    return excel_io.dfs_to_excel_stream(sheets).getvalue()
+
+
+def draft_file_name(info=None) -> str:
+    """Стабильное имя файла на Диске: код связки в имени (у связок бывают тёзки)."""
+    code = str(getattr(info, "code", "") or "").strip()
+    return f"Упаковочный лист ({code}).xlsx" if code else "Упаковочный лист.xlsx"
+
+
+def analytics_folder(db: Session, root: Optional[str] = None) -> Path:
+    """Папка выгрузки: <analytics_root>/ОБЩИЕ/АНАЛИТИКА."""
+    base = Path(root if root is not None else storage_settings.analytics_root(db))
+    return base / storage_settings.PRODUCTS_SUBDIR / ANALYTICS_SUBDIR
+
+
+def export_draft_to_analytics(
+    db: Session, draft: dict, info=None, root: Optional[str] = None
+) -> dict:
+    """Пишет Excel черновика в папку АНАЛИТИКА (прежняя версия — в ARCHIVE)."""
+    folder = analytics_folder(db, root=root)
+    fname = draft_file_name(info)
+    data = draft_excel_bytes(draft)
+    path = analytics_disk_service.save_report(folder, fname, data)
+    return {
+        "folder": str(folder),
+        "file": fname,
+        "path": str(path),
+        "rows": len(draft.get("items") or []),
+    }
 
 
 def _atomic_write_excel(path: Path, df: pd.DataFrame, sheet_name: str = "Остатки") -> str:

@@ -34,8 +34,10 @@ def test_packing_draft_commit_revert(db, tmp_path, monkeypatch):
 
     def fake_replenish(*args, **kwargs):
         return {"rows": [
-            {"article": "A1", "name": "Товар A1", "size": "42", "barcode": "111", "to_sort": 3},
-            {"article": "A1", "name": "Товар A1", "size": "44", "barcode": "222", "to_sort": 2},
+            {"article": "A1", "name": "Товар A1", "size": "42", "barcode": "111",
+             "to_sort": 3, "margin": 1200.5, "margin_gross": 1800.0, "wb_net": 4},
+            {"article": "A1", "name": "Товар A1", "size": "44", "barcode": "222",
+             "to_sort": 2, "margin": 1200.5, "margin_gross": 1800.0, "wb_net": 1},
         ], "meta": {}}
 
     monkeypatch.setattr(packing.replenish_service, "replenish_rows", fake_replenish)
@@ -48,6 +50,11 @@ def test_packing_draft_commit_revert(db, tmp_path, monkeypatch):
     assert by_size["42"]["pack_qty"] == 3
     assert by_size["44"]["available_qty"] == 1
     assert by_size["44"]["pack_qty"] == 1
+    # Экономика: маржа/прибыль артикульные, продано — нетто по размеру.
+    assert by_size["42"]["margin"] == 1200.5
+    assert by_size["42"]["margin_gross"] == 1800.0
+    assert by_size["42"]["sells"] == 4
+    assert by_size["44"]["sells"] == 1
 
     res = packing.commit_draft(db, draft)
     assert res["ok"] is True
@@ -123,6 +130,7 @@ def test_export_draft_frame_columns_and_visibility():
         "items": [{
             "article": "A1", "name": "Товар A1", "size": "42", "barcode": "111",
             "need_qty": 3, "available_qty": 5, "pack_qty": 2,
+            "margin": 1200.5, "margin_gross": 1800.0, "sells": 4,
             "allocation": {"ip_prudnikov_wb": 1, "oo_joinco": 1},
             "status": "partial",
         }],
@@ -130,12 +138,48 @@ def test_export_draft_frame_columns_and_visibility():
     df = packing.export_draft_frame(draft)
     assert list(df.columns) == [
         "Артикул", "Наименование", "Размер", "Штрихкод", "Нужно", "В наличии",
-        "В упаковку", "В ИП WB", "В ООО", "Статус",
+        "В упаковку", "Продано шт.", "Прибыль", "Маржа до себестоимости",
+        "В ИП WB", "В ООО", "Статус",
     ]
     assert df.iloc[0]["Артикул"] == "A1"
     assert df.iloc[0]["В ИП WB"] == 1
+    assert df.iloc[0]["Продано шт."] == 4
+    assert df.iloc[0]["Прибыль"] == 1200.5
     sub = packing.export_draft_frame(draft, "article,pack_qty,cab_oo_joinco")
     assert list(sub.columns) == ["Артикул", "В упаковку", "В ООО"]
+
+
+def test_export_draft_to_analytics_writes_and_archives(tmp_path):
+    class _Info:
+        code = "ip_prudnikov_wb"
+
+    draft = {
+        "date_from": "2026-11-01", "date_to": "2026-11-30",
+        "cabinets": [{"code": "ip_prudnikov_wb", "name": "ИП WB"}],
+        "items": [{
+            "article": "A1", "name": "Товар A1", "size": "42", "barcode": "111",
+            "need_qty": 3, "available_qty": 5, "pack_qty": 2,
+            "margin": 100.0, "margin_gross": 150.0, "sells": 4,
+            "allocation": {"ip_prudnikov_wb": 2}, "status": "ok",
+        }],
+    }
+    res = packing.export_draft_to_analytics(
+        None, draft, _Info(), root=str(tmp_path))
+    folder = tmp_path / "ОБЩИЕ" / "АНАЛИТИКА"
+    assert res["file"] == "Упаковочный лист (ip_prudnikov_wb).xlsx"
+    assert res["folder"] == str(folder)
+    assert res["rows"] == 1
+    path = folder / res["file"]
+    assert path.exists()
+    df = pd.read_excel(path, sheet_name="Упаковочный лист")
+    assert "Прибыль" in df.columns and "Маржа до себестоимости" in df.columns
+    assert "Продано шт." in df.columns
+
+    # Повторная запись: прежняя версия уходит в ARCHIVE с тем же именем.
+    packing.export_draft_to_analytics(None, draft, _Info(), root=str(tmp_path))
+    archive = folder / "ARCHIVE" / "Упаковочный лист (ip_prudnikov_wb)_archive.xlsx"
+    assert archive.exists()
+    assert path.exists()
 
 
 def test_build_draft_passes_articles_to_replenish(db, tmp_path, monkeypatch):
