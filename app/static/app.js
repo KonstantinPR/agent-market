@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "235";
+const UI_VERSION = "238";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -223,6 +223,7 @@ const LS_KEYS = {
   "whShipCabinets": "«Отправки»: выбранные связки — \"\" (текущая), \"all\" (все) или id через запятую",
   "whShipCollapse": "«Отправки»: сводка свёрнута по артикулам (1) или в разрезе артикул+размер (0)",
   "agent-fold-num": "«Фото для маркетплейса»: как менять номера фото (JSON: mode/swapN/pairs)",
+  "agent-spec-tr-folder": "«Перенос спецификации»: последняя папка внутри корня спецификаций",
 };
 // «Вид таблицы»: storageKey каждой вкладки из registerColView (плюс "_<mode>"
 // у режимных, например wbDetailCols_rows) — видимость, порядок, закрепление
@@ -1577,6 +1578,7 @@ async function loadTabInner(name, f) {
     else if (name === "automation-faces") await renderAutomationFaces();
     else if (name === "automation-body") await renderAutomationBody();
     else if (name === "automation-barcodes") await renderAutomationBarcodes();
+    else if (name === "automation-spec-transfer") await renderAutomationSpecTransfer();
   } catch (err) {
     console.error("loadTab error:", err);
     showLoadError(err);
@@ -7307,6 +7309,249 @@ async function onAutoBarFromCatalog() {
   }
 }
 
+// ------------------------------------- перенос спецификации WB → Ozon (T-106)
+const SPEC_TR_FOLDER_KEY = "agent-spec-tr-folder";
+const SPEC_TR_PREVIEW_COLS = [
+  "Артикул", "Объединить на одной карточке", "Цвет товара", "Российский размер",
+  "Размер производителя", "Бренд в одежде и обуви", "Предельная цена, руб.",
+  "НДС, %", "Вес в упаковке, г", "Штрихкод (Серийный номер / EAN)", "Тип",
+  "Пол", "ТН ВЭД коды ЕАЭС",
+];
+
+function _specTrMsg(text, error) {
+  const el = statusEl();
+  if (!el) return;
+  el.textContent = text || "";
+  el.classList.toggle("error", !!error);
+}
+
+function _specTrPayload() {
+  const folder = (document.getElementById("specTrFolder") || {}).value || "";
+  const profile = (document.getElementById("specTrProfile") || {}).value || "dzhinsy";
+  const includeInvalid = document.getElementById("specTrIncludeInvalid");
+  return {
+    folder: folder.trim(),
+    profile,
+    include_invalid: !!(includeInvalid && includeInvalid.checked),
+  };
+}
+
+async function _specTrPost(path, payload, signal) {
+  const resp = await fetch("/api/spec-transfer/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: signal || apiSignalLong(),
+  });
+  const j = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(j.detail || String(resp.status));
+  return j;
+}
+
+function _specTrRemember(folder) {
+  try { localStorage.setItem(SPEC_TR_FOLDER_KEY, folder || ""); } catch (e) { /* ignore */ }
+}
+
+function _specTrDownloadHref(kind) {
+  const p = _specTrPayload();
+  return "/api/spec-transfer/download" + qs({ folder: p.folder, profile: p.profile, kind });
+}
+
+function _specTrUpdateDownloads() {
+  const filled = document.getElementById("specTrDownloadFilled");
+  const report = document.getElementById("specTrDownloadReport");
+  if (filled) { filled.href = _specTrDownloadHref("filled"); filled.classList.remove("hidden"); }
+  if (report) { report.href = _specTrDownloadHref("report"); report.classList.remove("hidden"); }
+}
+
+function _specTrRenderInfo(j) {
+  const box = document.getElementById("specTrInfo");
+  if (!box) return;
+  const t = j.template || {};
+  const s = j.source || {};
+  const statusText = t.status === "ok" ? "шаблон тот же"
+    : t.status === "updated" ? "шаблон обновился, структура совместима"
+    : "шаблон изменился, перенос невозможен";
+  let html = "<p><b>Шаблон:</b> " + escapeHtml(t.name || "—")
+    + " · категория «" + escapeHtml(t.category || "—") + "» · "
+    + escapeHtml(statusText) + "</p>";
+  html += "<p><b>Спецификация WB:</b> " + escapeHtml(s.name || "—")
+    + " · строк: " + fmt(s.rows || 0) + "</p>";
+  if ((j.notes || []).length) {
+    html += '<p class="hint">' + j.notes.map((n) => escapeHtml(n)).join("<br>") + "</p>";
+  }
+  if (j.ready === false) {
+    html += '<p class="hint"><b>Заполнение недоступно:</b> нужен шаблон Ozon той же категории.</p>';
+  }
+  box.innerHTML = html;
+  box.classList.remove("hidden");
+}
+
+function _specTrRenderSummary(j) {
+  const s = j.summary || {};
+  _specTrMsg("Карточек: " + fmt(s.cards || 0)
+    + " · вариантов: " + fmt(s.variants || 0)
+    + " · записано: " + fmt(s.written || 0)
+    + " · пропущено: " + fmt(s.skipped || 0)
+    + " · ошибок: " + fmt(s.errors || 0)
+    + " · предупреждений: " + fmt(s.warnings || 0)
+    + (s.photo_missing_count ? " · без фото: " + fmt(s.photo_missing_count) : ""));
+}
+
+function _specTrRenderPreview(j) {
+  const box = document.getElementById("specTrPreviewBox");
+  if (!box) return;
+  const rows = j.sample || [];
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty">Нет строк для предпросмотра.</div>';
+    return;
+  }
+  let html = "<table><thead><tr><th>Строка WB</th>";
+  for (const col of SPEC_TR_PREVIEW_COLS) html += "<th>" + escapeHtml(col) + "</th>";
+  html += "</tr></thead><tbody>";
+  for (const row of rows) {
+    html += "<tr" + (row.ok ? "" : ' class="row-error"') + "><td>" + fmt(row.source_row) + "</td>";
+    for (const col of SPEC_TR_PREVIEW_COLS) {
+      const value = (row.values || {})[col];
+      html += "<td>" + (value === undefined || value === null || value === ""
+        ? "—" : escapeHtml(String(value))) + "</td>";
+    }
+    html += "</tr>";
+  }
+  html += "</tbody></table>";
+  if ((j.summary || {}).written > rows.length) {
+    html += '<p class="hint">Показаны первые ' + fmt(rows.length) + " строк из "
+      + fmt(j.summary.written) + " — полный список будет в файле.</p>";
+  }
+  box.innerHTML = html;
+}
+
+function _specTrRenderReport(j) {
+  const pre = document.getElementById("specTrReport");
+  if (!pre) return;
+  pre.textContent = j.report || "";
+  pre.classList.toggle("hidden", !j.report);
+}
+
+async function _specTrLoadFolders() {
+  const box = document.getElementById("specTrFolders");
+  if (!box) return;
+  const folder = (document.getElementById("specTrFolder") || {}).value || "";
+  try {
+    const resp = await fetch("/api/spec-transfer/folders" + qs({ path: folder.trim() }), { signal: apiSignal() });
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(j.detail || String(resp.status));
+    const folders = j.folders || [];
+    const files = j.files || [];
+    let html = '<p class="hint">Папка: ' + escapeHtml(j.folder || "") + "</p>";
+    if ((j.rel || "").trim()) {
+      html += '<button class="btn small" data-spec-folder="' + escapeHtml(j.parent || "") + '">&larr; Наверх</button> ';
+    }
+    for (const f of folders) {
+      html += '<button class="btn small" data-spec-folder="' + escapeHtml(f.rel || "") + '">'
+        + escapeHtml(f.name) + "</button> ";
+    }
+    if (files.length) {
+      html += '<p class="hint">xlsx в папке: '
+        + files.map((f) => escapeHtml(f.name)).join(", ") + "</p>";
+    } else if (!folders.length) {
+      html += '<p class="hint">Подпапок нет.</p>';
+    }
+    box.innerHTML = html;
+    box.classList.remove("hidden");
+    box.querySelectorAll("[data-spec-folder]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const input = document.getElementById("specTrFolder");
+        if (input) input.value = btn.getAttribute("data-spec-folder") || "";
+        await _specTrLoadFolders();
+        await onSpecTrScan();
+      });
+    });
+  } catch (err) {
+    box.innerHTML = '<p class="hint">' + escapeHtml(err.message) + "</p>";
+    box.classList.remove("hidden");
+  }
+}
+
+async function renderAutomationSpecTransfer() {
+  const input = document.getElementById("specTrFolder");
+  if (input && !input.value) {
+    try { input.value = localStorage.getItem(SPEC_TR_FOLDER_KEY) || ""; } catch (e) { /* ignore */ }
+  }
+  const select = document.getElementById("specTrProfile");
+  if (select && !select.options.length) {
+    try {
+      const resp = await fetch("/api/spec-transfer/profiles", { signal: apiSignal() });
+      const j = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(j.detail || String(resp.status));
+      for (const p of j.profiles || []) {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = p.title || p.id;
+        select.appendChild(opt);
+      }
+    } catch (err) {
+      _specTrMsg("Не удалось загрузить профили: " + err.message, true);
+    }
+  }
+  await _specTrLoadFolders();
+}
+
+async function onSpecTrScan() {
+  const p = _specTrPayload();
+  _specTrMsg("Читаю шаблон и спецификацию…");
+  try {
+    const j = await _specTrPost("scan", p);
+    _specTrRemember(p.folder);
+    _specTrRenderInfo(j);
+    if (j.ready) {
+      _specTrMsg("Готово к переносу. Проверьте предпросмотр или заполните шаблон.");
+      _specTrUpdateDownloads();
+    } else {
+      _specTrMsg("Шаблон не подходит — перенос невозможен.", true);
+    }
+    return j;
+  } catch (err) {
+    _specTrMsg("Ошибка: " + err.message, true);
+    return null;
+  }
+}
+
+async function onSpecTrPreview() {
+  const p = _specTrPayload();
+  _specTrMsg("Собираю строки без записи…");
+  try {
+    const j = await _specTrPost("preview", p);
+    _specTrRemember(p.folder);
+    _specTrRenderInfo(j);
+    _specTrRenderSummary(j);
+    _specTrRenderPreview(j);
+    _specTrRenderReport(j);
+    _specTrUpdateDownloads();
+  } catch (err) {
+    _specTrMsg("Ошибка: " + err.message, true);
+  }
+}
+
+async function onSpecTrBuild() {
+  const p = _specTrPayload();
+  _specTrMsg("Заполняю шаблон…");
+  try {
+    const j = await _specTrPost("build", p);
+    _specTrRemember(p.folder);
+    _specTrRenderInfo(j);
+    _specTrRenderSummary(j);
+    _specTrRenderReport(j);
+    _specTrUpdateDownloads();
+    const out = j.outputs || {};
+    _specTrMsg("Готово. Файлы сохранены рядом с шаблоном: "
+      + (out.filled || "") + " и " + (out.report || ""));
+  } catch (err) {
+    _specTrMsg("Ошибка: " + err.message, true);
+  }
+}
+
+
 function _autoFoldFormData() {
   const fd = new FormData();
   fd.append("articles", (document.getElementById("autoFoldArticles") || {}).value || "");
@@ -8358,6 +8603,19 @@ function initAutomationTabs() {
   if (bBuild) bBuild.addEventListener("click", onAutoBarBuild);
   const bCatalog = document.getElementById("autoBarFromCatalog");
   if (bCatalog) bCatalog.addEventListener("click", onAutoBarFromCatalog);
+  const sScan = document.getElementById("specTrScan");
+  if (sScan) sScan.addEventListener("click", onSpecTrScan);
+  const sPreview = document.getElementById("specTrPreview");
+  if (sPreview) sPreview.addEventListener("click", onSpecTrPreview);
+  const sBuild = document.getElementById("specTrBuild");
+  if (sBuild) sBuild.addEventListener("click", onSpecTrBuild);
+  const sFolder = document.getElementById("specTrFolder");
+  if (sFolder) {
+    sFolder.addEventListener("change", () => _specTrLoadFolders());
+    sFolder.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); onSpecTrScan(); }
+    });
+  }
 }
 
 let pullsCache = null;

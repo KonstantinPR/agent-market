@@ -72,6 +72,7 @@
         <a class="nav-link" data-tab="automation-faces" href="#">Обработка лиц</a>
         <a class="nav-link" data-tab="automation-body" href="#">Ретушь тела</a>
         <a class="nav-link" data-tab="automation-barcodes" href="#">Генерация штрихкодов</a>
+        <a class="nav-link" data-tab="automation-spec-transfer" href="#">Перенос спецификации</a>
       </div>
     </div>
     <a class="nav-link" data-tab="tickets" href="#">Тикеты</a>
@@ -1322,6 +1323,28 @@
       <div id="autoBarPreviewBox" class="auto-bar-grid"></div>
     </div>
   </section>
+
+  <section id="tab-automation-spec-transfer" class="pane">
+    <div class="wb-form">
+      <p class="hint">Перенос спецификации Wildberries в шаблон Ozon (v1 — «Джинсы»). Укажите папку внутри корня спецификаций: приложение найдёт в ней пустой шаблон Ozon и выгрузку WB, проверит структуру шаблона и заполнит карточки. Результат сохраняется рядом с шаблоном: <b>…_OZON_заполнено.xlsx</b> и <b>…_OZON_отчёт.txt</b>. Исходный шаблон и спецификация не изменяются.</p>
+      <div class="toolbar">
+        <input id="specTrFolder" type="text" placeholder="Папка внутри спецификаций, например OZON/001_04.12.2026" style="flex:1;min-width:320px" title="Можно выбрать подпапку из списка ниже">
+        <select id="specTrProfile" title="Алгоритм переноса под вид товара"></select>
+        <button id="specTrScan" class="btn">Проверить папку</button>
+        <button id="specTrPreview" class="btn">Предпросмотр</button>
+        <button id="specTrBuild" class="btn btn-primary">Заполнить шаблон</button>
+      </div>
+      <div class="toolbar">
+        <label class="chk" title="По умолчанию строки с блокирующими ошибками в файл не попадают"><input id="specTrIncludeInvalid" type="checkbox"> включать строки с ошибками</label>
+        <a id="specTrDownloadFilled" class="btn small hidden" href="#">Скачать заполненный xlsx</a>
+        <a id="specTrDownloadReport" class="btn small hidden" href="#">Скачать отчёт</a>
+      </div>
+      <div id="specTrInfo" class="hidden"></div>
+      <div id="specTrFolders" class="hidden"></div>
+    </div>
+    <div class="table-wrap" id="specTrPreviewBox"></div>
+    <pre id="specTrReport" class="hidden" style="white-space:pre-wrap;max-height:460px;overflow:auto"></pre>
+  </section>
 </main>
 <div id="cabDrawerOverlay" class="drawer-overlay hidden"></div>
 <aside id="cabDrawer" class="drawer hidden" aria-label="Личные кабинеты">
@@ -1467,7 +1490,7 @@
   </div>
 </div>
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=235"></script>
+  <script src="/static/app.js?v=238"></script>
   <div id="xyzDrillModal" class="xyz-modal hidden">
     <div class="xyz-modal-backdrop" id="xyzDrillBackdrop"></div>
     <div class="xyz-modal-dialog" role="dialog" aria-modal="true">

@@ -24,6 +24,7 @@ NO_COLVIEW_TABS = {
     "yandex", "tickets",
     "automation-foldering", "automation-names", "automation-crop",
     "automation-faces", "automation-body", "automation-barcodes",
+    "automation-spec-transfer",
 }
 
 
@@ -127,6 +128,6 @@ def test_api_tabs_have_pull_route():
 
 def test_manifest_counts_are_stable():
     """Страховка от регрессии парсинга: числа зафиксированы осознанно."""
-    assert len(nav_tabs()) == 34, "изменилось число пунктов меню — обновите тест осознанно"
-    assert len(section_tabs()) == 36, "изменилось число секций — обновите тест осознанно"
+    assert len(nav_tabs()) == 35, "изменилось число пунктов меню — обновите тест осознанно"
+    assert len(section_tabs()) == 37, "изменилось число секций — обновите тест осознанно"
     assert len(pull_tabs()) == 16, "изменилось число записей apiPullByTab — обновите тест"

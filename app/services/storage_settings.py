@@ -35,6 +35,7 @@ ROOT_KEYS = (
     "products_file",
     "reports_folder",
     "stock_root",
+    "specs_root",
 )
 LINKS_KEY = "links"
 
@@ -45,6 +46,7 @@ ROOT_TITLES = {
     "products_file": "Каталог себестоимости (products.xlsx)",
     "reports_folder": "Отчёты на Яндекс.Диске",
     "stock_root": "Остатки для упаковки (ОСТАТКИ.xlsx)",
+    "specs_root": "Спецификации Ozon/WB",
 }
 
 #: Адрес облачной папки на Диске для открытия в браузере.
@@ -67,6 +69,7 @@ def products_file_default(analytics: Optional[str] = None) -> str:
 
 
 STOCK_ROOT_DEFAULT = r"E:\Мой диск\ИП ПРУДНИКОВ\ОСТАТКИ"
+SPECS_ROOT_DEFAULT = r"E:\Мой диск\ИП ПРУДНИКОВ\СПЕЦИФИКАЦИИ"
 
 
 def default_roots() -> dict[str, str]:
@@ -78,6 +81,7 @@ def default_roots() -> dict[str, str]:
         "products_file": products_file_default(analytics),
         "reports_folder": settings.yandex_reports_dir,
         "stock_root": STOCK_ROOT_DEFAULT,
+        "specs_root": SPECS_ROOT_DEFAULT,
     }
 
 
@@ -287,6 +291,11 @@ def stock_root(db: Optional[Session] = None) -> str:
     return roots(db)["stock_root"]
 
 
+def specs_root(db: Optional[Session] = None) -> str:
+    """Корень спецификаций Ozon/WB для переноса (T-106)."""
+    return roots(db)["specs_root"]
+
+
 def yandex_folder_url(folder: str) -> str:
     folder = normalize_folder(folder)
     if folder == "/":
@@ -474,7 +483,7 @@ def allowed_paths(db: Session, companies: Iterable[models.Company]) -> list[Path
     """Корни, внутри которых разрешено открывать папки."""
     values = roots(db)
     out: list[Path] = []
-    for key in ("photos_root", "analytics_root", "stock_root"):
+    for key in ("photos_root", "analytics_root", "stock_root", "specs_root"):
         try:
             out.append(Path(values[key]).resolve())
         except OSError:

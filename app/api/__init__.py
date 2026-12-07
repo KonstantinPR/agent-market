@@ -23,6 +23,7 @@ from . import (
     automation,
     batch,
     packing,
+    spec_transfer,
 )
 
 router = APIRouter(prefix="/api")
@@ -47,6 +48,7 @@ for _mod in (
     automation,
     batch,
     packing,
+    spec_transfer,
 ):
     router.include_router(_mod.router)
 

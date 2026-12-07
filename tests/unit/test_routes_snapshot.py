@@ -100,6 +100,9 @@ GET /api/refresh/{job_id}
 GET /api/replenish
 GET /api/sales
 GET /api/settings/storage
+GET /api/spec-transfer/download
+GET /api/spec-transfer/folders
+GET /api/spec-transfer/profiles
 GET /api/stocks
 GET /api/storage-cost
 GET /api/system/size
@@ -168,6 +171,9 @@ POST /api/refresh
 POST /api/refresh-all
 POST /api/refresh/retry-failed
 POST /api/replenish/import-excel
+POST /api/spec-transfer/build
+POST /api/spec-transfer/preview
+POST /api/spec-transfer/scan
 POST /api/sync/{code}
 POST /api/system/reveal
 POST /api/tickets
