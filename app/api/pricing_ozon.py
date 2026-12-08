@@ -49,6 +49,8 @@ def pricing_ozon_apply(payload: dict = Body(default={}), db: Session = Depends(g
         return pricing_ozon_service.apply_recommendations_ozon(
             db, settings=payload, provider=prov,
         )
+    except pricing_ozon_service.PriceStaleError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except OzonApiError as e:
@@ -66,6 +68,8 @@ def pricing_ozon_apply_min(payload: dict = Body(default={}), db: Session = Depen
         return pricing_ozon_service.apply_min_prices_ozon(
             db, rows=(ui_rows if ui_rows else None), settings=payload, provider=prov,
         )
+    except pricing_ozon_service.PriceStaleError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except OzonApiError as e:
@@ -94,8 +98,9 @@ def pricing_ozon_export(payload: dict = Body(default={}), db: Session = Depends(
         df["replenishable"] = df["replenishable"].map({True: "да", False: "нет"})
     keep = [
         "article", "name", "offers_count", "nm_id", "price", "old_price",
+        "price_min", "price_max", "price_spread_pct",
         "ozon_discount_pct", "target_price", "delta_price", "delta_pct",
-        "net_cost", "floor_price", "margin_pct", "margin_pct_at_target",
+        "net_cost", "floor_price", "floor_source", "margin_pct", "margin_pct_at_target",
         "stock", "in_way", "velocity", "v_proj", "trend", "doc", "stock_value",
         "commission_per_one", "services_per_one", "storage_per_one",
         "return_rate", "last_sale_days_ago", "replenishable",

@@ -18,7 +18,7 @@ def _mp(db):
 
 
 def _seed(db, base, *, name="Товар", net_cost=300, price=1000, stock=100,
-          sizes=(), sells=(), replenishable=False):
+          sizes=(), sells=(), replenishable=False, fresh_sales=True):
     db.add(models.Product(article=base, name=name, net_cost=net_cost,
                           replenishable=replenishable))
     for sz in (list(sizes) or [""]):
@@ -35,6 +35,14 @@ def _seed(db, base, *, name="Товар", net_cost=300, price=1000, stock=100,
             offer_id=base, base_article=base, name=name, quantity=qty, return_qty=ret,
             seller_price=price, amount=price * qty,
             commission=-price * qty * 0.10, standard_fee=-50.0, income=price * qty * 0.8))
+    # Свежесть детализации нужна, иначе stale-guard блокирует снижение.
+    if fresh_sales:
+        db.add(models.OzonDetailRow(
+            op_key=f"__fresh__-{base}", source="api", date=TODAY - timedelta(days=1),
+            offer_id="__fresh__", base_article="__fresh__", name="fresh",
+            quantity=0, return_qty=0, seller_price=0, amount=0,
+            commission=0, standard_fee=0, income=0,
+        ))
     db.commit()
 
 

@@ -11826,7 +11826,8 @@ async function openRefresh(apis) {
   $("#refreshTitle").textContent =
     "Обновление " + refreshApis.map((a) => MP_LABELS[a] || a).join(" + ");
   const detail = $("#refreshDetail");
-  detail.checked = false;
+  // Ozon: детализация нужна автопилоту цен, поэтому по умолчанию отмечена.
+  detail.checked = refreshApis.includes("ozon");
   detail.disabled = false;
   detail.parentElement.style.display =
     (refreshApis.includes("wb") || refreshApis.includes("ozon")) ? "" : "none";
@@ -12081,6 +12082,11 @@ const PRICING_LABELS = {
   min_delta_pct: "Ozon: мин. изменение цены, %",
   oz_price_step: "Ozon: шаг цены, руб",
   ozon_auto_action_guard: "Ozon: учитывать автоакции при расчёте пола",
+  ozon_uniform_price: "Ozon: единая цена для всех размеров",
+  ozon_uniform_max_spread_pct: "Ozon: макс. разброс цен размеров для унификации, %",
+  ozon_sales_max_age_days: "Ozon: свежесть продаж для снижения цены, дн",
+  ozon_block_lower_on_stale_sales: "Ozon: блокировать снижение на устаревших продажах",
+  ozon_prices_max_age_hours: "Ozon: свежесть снимка цен, ч",
   deposit_annual_pct: "T-95: ориентир годовой доходности, %",
   overprice_ratio_gate: "T-95: порог дороговизны, × полной себестоимости",
   overprice_target_margin_pct: "T-95: целевая маржа для дорогого/слабого товара, %",
@@ -12465,13 +12471,17 @@ const ozPricingHeaders = [
   { k: "offers_count", label: "Офферов", num: true, render: cellFmts.int, tip: "Сколько офферов Ozon (размеров) входит в базовый артикул." },
   { k: "nm_id", label: "Товар Ozon (ID)", render: cellFmts.text, tip: "product_id Ozon (nm_id) представителя базового артикула." },
   { k: "price", label: "Цена витрины, руб", num: true, render: cellFmts.money, tip: "Текущая цена витрины Ozon (price). Меняется напрямую через /v1/product/import/prices." },
-  { k: "old_price", label: "Цена до скидки, руб", num: true, render: cellFmts.money, tip: "Цена до скидки Ozon (old_price), если задана. Автопилот её не трогает." },
+  { k: "old_price", label: "Цена до скидки, руб", num: true, render: cellFmts.money, tip: "Цена до скидки Ozon (old_price), если задана. Автопилот её поднимает только если новая цена выше." },
+  { k: "price_min", label: "Мин. цена размера, руб", num: true, render: cellFmts.money, tip: "Самая дешёвая цена среди офферов базового артикула." },
+  { k: "price_max", label: "Макс. цена размера, руб", num: true, render: cellFmts.money, tip: "Самая дорогая цена среди офферов базового артикула (представитель)." },
+  { k: "price_spread_pct", label: "Разброс цен размеров, %", num: true, render: cellFmts.pct, tip: "Насколько цены размеров расходятся. Выше порога унификации — строка пропускается, чтобы не поднимать дешёвый размер скачком." },
   { k: "ozon_discount_pct", label: "Скидка Ozon, %", num: true, render: cellFmts.pct, tip: "Скидка Ozon, вычисленная из old_price и price, %." },
   { k: "target_price", label: "Целевая цена, руб", num: true, render: cellFmts.money, tip: "Рекомендуемая цена витрины Ozon. Не опускается ниже пола." },
   { k: "delta_price", label: "Δ цены, руб", num: true, render: cellFmts.moneyCls, tip: "Целевая минус текущая цена, руб. Плюс = поднять, минус = снизить." },
   { k: "delta_pct", label: "Δ цены, %", num: true, render: cellFmts.signedPct, tip: "Изменение цены к текущей, %." },
   { k: "net_cost", label: "Себестоимость", num: true, render: cellFmts.moneyZero, tip: "Себестоимость единицы из каталога." },
   { k: "floor_price", label: "Пол (break-even), руб", num: true, render: cellFmts.money, tip: "Минимальная цена безубыточности Ozon: себестоимость + комиссия + логистика + хранение + услуги." },
+  { k: "floor_source", label: "Источник пола", render: cellFmts.text, tip: "detail — своя детализация; cabinet — средняя экономика связки; settings — константы настроек; no_cost — нет себестоимости; no_price — нет цены." },
   { k: "margin_pct", label: "Маржа факт, %", num: true, render: cellFmts.pct, tip: "Рентабельность за окно по детализации Ozon: прибыль ÷ выручка × 100." },
   { k: "margin_pct_at_target", label: "Маржа при цели, %", num: true, render: cellFmts.pct, tip: "Прогноз рентабельности при целевой цене, %." },
   { k: "annual_yield_pct", label: "Доходн./год, %", num: true, render: (v) => {
@@ -13701,6 +13711,9 @@ const PRICING_GROUPS = [
   ] },
   { title: "Ozon (price-based)", col: 1, keys: [
       "min_delta_pct", "oz_price_step", "ozon_auto_action_guard",
+      "ozon_uniform_price", "ozon_uniform_max_spread_pct",
+      "ozon_sales_max_age_days", "ozon_block_lower_on_stale_sales",
+      "ozon_prices_max_age_hours",
   ] },
 ];
 const PRICING_GROUPS_CLOSED_BY_DEFAULT = new Set(["Качество и рост"]);
@@ -14580,6 +14593,21 @@ async function renderPricingOzon(apply, applyNote) {
       // Кулдаун — сразу после «решений»: в хвосте строки его обрезает HEADER_MSG_MAX.
       if (underCooldown) summary += ", в кулдауне: " + fmt(underCooldown);
       if (hidePassive && hiddenPassive > 0) summary += ", скрыто «держать»/«пропустить»: " + fmt(hiddenPassive);
+      // Ozon: что скрыто фильтром «без остатка/движения» и что заблокировано
+      // предохранителями (устаревшие продажи, разброс цен размеров).
+      const hiddenDead = Number(data.hidden_dead || 0);
+      if (hiddenDead > 0) summary += ", скрыто без остатка/движения: " + fmt(hiddenDead);
+      const staleBlocked = Number(data.stale_blocked || 0);
+      if (staleBlocked > 0) summary += ", снижение заблокировано (устаревшие продажи): " + fmt(staleBlocked);
+      const spreadBlocked = Number(data.spread_blocked || 0);
+      if (spreadBlocked > 0) summary += ", разброс цен: " + fmt(spreadBlocked);
+      if (data.sales_stale) {
+        summary += " · продажи Ozon устарели (последние: " + (data.sales_as_of || "нет") + ")";
+      }
+      if (data.prices_stale) {
+        summary += " · цены Ozon устарели (" + fmt(data.prices_age_hours) + " ч) — обновите";
+      }
+      if (data.ozon_uniform_price === false) summary += " · унификация размеров выключена";
       // T-81: сколько товаров без себестоимости и у скольких она оценена.
       // До «последнего применения»: хвост строки состояния обрезается.
       const noCost = Number(data.no_cost || 0);

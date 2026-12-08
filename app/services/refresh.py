@@ -1011,7 +1011,13 @@ def pull_oz_realizations(db, from_, to_, provider: Optional[OzonProvider] = None
         n = sync_service.upsert_sales(db, sdf, "ozon", source="ozon") if sdf is not None else 0
     window = f"{from_.isoformat()}..{to_.isoformat()}"
     sync_service.record_api_pull(db, "ozon", "realization", len(df), n, window)
-    return {"df": df, "count": n if write_db else len(df), "db_rows": n, "rows": len(df), "window": window}
+    note = ""
+    if df is None or df.empty:
+        note = ("Ozon не отдал отчёт реализации за выбранные месяцы (обычно "
+                "текущий месяц ещё не сформирован). Продажи для автопилота "
+                "берутся из детализации — она тянется отдельным шагом.")
+    return {"df": df, "count": n if write_db else len(df), "db_rows": n,
+            "rows": len(df), "window": window, "note": note}
 
 
 def pull_oz_cashflow(db, from_, to_, provider: Optional[OzonProvider] = None,
@@ -1118,8 +1124,11 @@ _KIND_LABELS = {
         ("promotions", "Акции (календарь)"),
     ],
     "ozon": [
-        ("cards", "Карточки товара"), ("stock", "Остатки"),
-        ("prices", "Цены"), ("realization", "Реализация"),
+        # Порядок важен: цены → карточки. Новый оффер, появившийся в ценах,
+        # попадёт в карточки следующим шагом, и следующий пул цен разрешит его
+        # в базовый артикул канонически (ozon_article), а не эвристикой.
+        ("prices", "Цены"), ("cards", "Карточки товара"),
+        ("stock", "Остатки"), ("realization", "Реализация"),
         ("cashflow", "Движение средств"),
         ("placement", "Размещение (хранение)"),
     ],
@@ -1172,7 +1181,12 @@ def _plan_steps(api: str, include_detail: bool, date_from=None, date_to=None,
             else:
                 fn = (lambda k: lambda db: _BULK_PULLS["ozon"][k](db, provider=_BULK_PROV[pkey_oz]))(kind)
         steps.append((kind, label, fn))
-    if include_detail:
+    # Ozon: автопилот цен не может работать без свежих продаж, поэтому при
+    # обычном обновлении связки детализация и начисления тянутся всегда — даже
+    # если галочка «Детализация» не отмечена. Окно — минимум 90 дней, чтобы
+    # закрыть порог свежести автопилота (ozon_sales_max_age_days).
+    oz_auto_detail = (api == "ozon" and wanted is None)
+    if include_detail or oz_auto_detail:
         if api == "wb":
             if wanted is None or "detail" in wanted:
                 steps.append(("detail", "Детализация (finance)",
@@ -1182,15 +1196,20 @@ def _plan_steps(api: str, include_detail: bool, date_from=None, date_to=None,
                               lambda db: pull_wb_storage_charges(  # noqa: E731
                                   db, from_, to_, provider=_BULK_PROV[pkey_wb])))
         else:
+            det_from, det_to_ = from_, to_
+            det_suffix = ""
+            if not include_detail:
+                det_from = to_ - timedelta(days=89)
+                det_suffix = " (авто, 90 дн.)"
             if wanted is None or "detail" in wanted:
-                steps.append(("detail", "Детализация продаж",
-                              lambda db: pull_oz_detail(db, from_, to_, provider=_BULK_PROV[pkey_oz])))
-            if wanted is None or "buyout" in wanted:
+                steps.append(("detail", "Детализация продаж" + det_suffix,
+                              lambda db: pull_oz_detail(db, det_from, det_to_, provider=_BULK_PROV[pkey_oz])))
+            if include_detail and (wanted is None or "buyout" in wanted):
                 steps.append(("buyout", "Выкупы",
                               lambda db: pull_oz_buyout(db, from_, to_, provider=_BULK_PROV[pkey_oz])))
             if wanted is None or "accrual" in wanted:
-                steps.append(("accrual", "Начисления (аккруалы)",
-                              lambda db: pull_oz_accrual(db, from_, to_, provider=_BULK_PROV[pkey_oz])))
+                steps.append(("accrual", "Начисления (аккруалы)" + det_suffix,
+                              lambda db: pull_oz_accrual(db, det_from, det_to_, provider=_BULK_PROV[pkey_oz])))
     return steps
 
 

@@ -68,6 +68,19 @@ OZON_PRICING_DEFAULTS = {
     "promo_enabled": False,
     # Влияние главной связки Ozon→Ozon (кросс-маркетплейс — отдельная задача).
     "follow_main": False,
+    # Единая абсолютная цена для всех размеров базового артикула. При True
+    # целевая цена (представителя) отправляется каждому офферу как есть; при
+    # False — прежний пропорциональный сдвиг (target/price − 1).
+    "ozon_uniform_price": True,
+    # Предохранитель унификации: если цены размеров различаются сильнее, чем
+    # на N %, строка пропускается (иначе дешёвый размер подорожал бы скачком).
+    "ozon_uniform_max_spread_pct": 30.0,
+    # Свежесть детализации Ozon: если последняя дата продаж/детализации старше
+    # N дней, снижение цены блокируется (данные не подтверждают «мёртвый запас»).
+    "ozon_sales_max_age_days": 30.0,
+    "ozon_block_lower_on_stale_sales": True,
+    # Свежесть снимка цен: старше N часов — помечаем в UI и проверяем по API.
+    "ozon_prices_max_age_hours": 24.0,
 }
 
 
@@ -199,15 +212,53 @@ def _normalize_ozon_prices(prices_df: Optional[pd.DataFrame]) -> dict:
 
 
 def _offer_base_map(db: Session) -> dict:
-    """canon(offer_id) → canon(base_article) из снимка цен и детализации Ozon."""
+    """canon(offer_id) → canon(base_article) — единая карта для всего движка.
+
+    Источник истины — `marketplace_cards` (там base_article/size посчитаны
+    каноническим резолвером `ozon_article`, им же пользуются маржа/сводка/остатки).
+    Снапшот цен и детализация — фолбэк для офферов, которых ещё нет в карточках.
+    Раньше карта строилась только по price_snapshots.base_article, который у Ozon
+    был пуст → каждый размер становился отдельным «базовым артикулом».
+    """
+    from app.services import ozon_article
+
+    stored: set = set()
+    stored.update(
+        a for (a,) in db.execute(
+            select(models.PriceSnapshot.article)
+            .where(models.PriceSnapshot.marketplace == "ozon")
+        )
+        if a
+    )
+    stored.update(
+        o for (o,) in db.execute(select(models.OzonDetailRow.offer_id)) if o
+    )
+    stored.update(
+        a for (a,) in db.execute(
+            select(models.Stock.article).where(
+                models.Stock.marketplace_id == _oz_id(db)
+            )
+        )
+        if a
+    )
+    try:
+        resolved = ozon_article.build_offer_map(db, offers=sorted(stored))
+    except Exception:  # noqa: BLE001 — карта не критична настолько, чтобы падать
+        resolved = {}
     m: dict = {}
+    for offer, hit in (resolved or {}).items():
+        a = _canon_article(offer)
+        b = _canon_article(hit[0]) if hit and hit[0] else ""
+        if a and b:
+            m[a] = b
+    # Фолбэк: заполненный base_article в снапшоте/детализации.
     for art, base in db.execute(
         select(models.PriceSnapshot.article, models.PriceSnapshot.base_article)
         .where(models.PriceSnapshot.marketplace == "ozon")
     ):
-        a = _canon_article(art)
-        if a:
-            m[a] = _canon_article(base) or a
+        a, b = _canon_article(art), _canon_article(base)
+        if a and b:
+            m.setdefault(a, b)
     for oid, base in db.execute(
         select(models.OzonDetailRow.offer_id, models.OzonDetailRow.base_article)
     ):
@@ -241,12 +292,16 @@ def _group_offers(offers: dict, base_map: dict) -> dict:
 # Метрики Ozon по базовому артикулу
 # ---------------------------------------------------------------------------
 def _detail_metrics_ozon(db: Session, date_from: date, date_to: date, base_map: dict) -> dict:
-    """Скорость (текущее/предыдущее окно) и давность последней продажи по базе.
+    """Скорость (текущее/предыдущее окно) и давность последнего движения по базе.
 
-    Источник — ozon_detail_rows (та же детализация, что и маржа Ozon).
+    Источники — `ozon_detail_rows` (детализация Ozon) и `sales` (реализация).
+    Скорость считается только по детализации (как раньше), а «последняя
+    продажа/движение» — по обоим источникам за 730 дней: иначе при устаревшей
+    или короткой детализации товар ложно выглядел мёртвым.
     """
     span = (date_to - date_from).days + 1
     prev_from = date_from - timedelta(days=span)
+    history_from = min(prev_from, date_to - timedelta(days=730))
     rows = db.execute(
         select(
             models.OzonDetailRow.date,
@@ -255,7 +310,7 @@ def _detail_metrics_ozon(db: Session, date_from: date, date_to: date, base_map: 
             models.OzonDetailRow.quantity,
             models.OzonDetailRow.return_qty,
         ).where(
-            models.OzonDetailRow.date >= prev_from,
+            models.OzonDetailRow.date >= history_from,
             models.OzonDetailRow.date <= date_to,
         )
     ).all()
@@ -272,8 +327,23 @@ def _detail_metrics_ozon(db: Session, date_from: date, date_to: date, base_map: 
                 a[2] = dt
             if dt >= date_from:
                 a[0] += net
-            else:
+            elif dt >= prev_from:
                 a[1] += net
+    # Продажи из реализации: только для «последнего движения» (скорость не
+    # дублируем — она уже из детализации).
+    for dt, art in db.execute(
+        select(models.Sale.date, models.Sale.article).where(
+            models.Sale.marketplace_id == _oz_id(db),
+            models.Sale.date >= history_from,
+            models.Sale.date <= date_to,
+        )
+    ):
+        key = base_map.get(_canon_article(art)) or _canon_article(art)
+        if not key or dt is None:
+            continue
+        a = agg.setdefault(key, [0, 0, None])
+        if a[2] is None or dt > a[2]:
+            a[2] = dt
     out = {}
     for key, (cur, prev, last) in agg.items():
         out[key] = {"cur": max(cur, 0), "prev": max(prev, 0), "last": last}
@@ -293,7 +363,9 @@ def _unit_econ_from_margin(row: dict) -> Optional[dict]:
         "logistics_unit": abs(_num(row.get("accrued_logistics"))) / sells,
         "storage_unit": abs(_num(row.get("storage"))) / sells,
         "services_unit": services_unit,
-        "other_unit": other_unit + services_unit,
+        # accrued_other НЕ включает услуги (они отдельной колонкой). Раньше
+        # услуги прибавлялись сюда и в floor_price попадали дважды.
+        "other_unit": other_unit,
         "net_cost": _num(row.get("net_cost")),
         "commission_per_one": _num(row.get("commission_per_one")),
         "services_per_one": _num(row.get("services_per_one")),
@@ -303,6 +375,121 @@ def _unit_econ_from_margin(row: dict) -> Optional[dict]:
         "margin_pct": _num(row.get("margin_pct")),
         "return_rate": _num(row.get("return_rate")),
     }
+
+
+def _median(values) -> float:
+    vals = sorted(float(v) for v in values if v is not None)
+    if not vals:
+        return 0.0
+    mid = len(vals) // 2
+    return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+
+
+def _ozon_econ_fallback(db: Session, today: date, s: dict) -> dict:
+    """Средняя unit-экономика Ozon по связке за `econ_lookback_days`.
+
+    Для товаров без собственных продаж пол нельзя считать «себестоимость ×
+    (1 + маржа)» — без комиссии/логистики/услуг он заведомо ниже безубытка.
+    Берём медианы по артикулам, у которых продажи есть; если продаж нет вовсе —
+    константы no_econ_* из настроек (source="settings").
+    """
+    days = max(7, int(_num(s.get("econ_lookback_days"), 90)))
+    stats = {"source": "settings", "articles": 0, "lookback": days}
+    rates, logs, stores, services, others = [], [], [], [], []
+    date_from = today - timedelta(days=days - 1)
+    try:
+        mdf = margin_service.ozon_margin_detail_dataframe(
+            db, date_from, today, by_size=False
+        )
+    except Exception:  # noqa: BLE001 — фолбэк не должен ломать расчёт
+        mdf = None
+    if mdf is not None and not mdf.empty:
+        for row in mdf.to_dict("records"):
+            ue = _unit_econ_from_margin(row)
+            if not ue:
+                continue
+            rates.append(ue["comm_rate"])
+            logs.append(ue["logistics_unit"])
+            stores.append(ue["storage_unit"])
+            services.append(ue["services_unit"])
+            others.append(ue["other_unit"])
+    if rates:
+        stats.update(
+            source="cabinet",
+            articles=len(rates),
+            comm_rate=min(0.5, _median(rates)),
+            logistics_unit=max(0.0, _median(logs)),
+            storage_unit=max(0.0, _median(stores)),
+            services_unit=max(0.0, _median(services)),
+            other_unit=max(0.0, _median(others)),
+        )
+    else:
+        stats.update(
+            comm_rate=min(0.5, _num(s.get("no_econ_comm_pct"), 20.0) / 100),
+            logistics_unit=max(0.0, _num(s.get("no_econ_logistics"), 120.0)),
+            storage_unit=max(0.0, _num(s.get("no_econ_storage"), 0.0)),
+            services_unit=max(0.0, _num(s.get("no_econ_services"), 20.0)),
+            other_unit=0.0,
+        )
+    return stats
+
+
+def _ozon_sales_freshness(db: Session, today: date, s: dict) -> dict:
+    """Свежесть детализации/продаж Ozon на уровне связки.
+
+    Если последняя дата старше `ozon_sales_max_age_days`, снижать цену нельзя:
+    «продаж нет» может означать «данные не загружены», а не мёртвый запас.
+    """
+    max_age = int(_num(s.get("ozon_sales_max_age_days"), 30))
+    last_detail = db.scalar(select(func.max(models.OzonDetailRow.date)))
+    last_sale = db.scalar(
+        select(func.max(models.Sale.date)).where(
+            models.Sale.marketplace_id == _oz_id(db)
+        )
+    )
+    dates = [d for d in (last_detail, last_sale) if d is not None]
+    as_of = max(dates) if dates else None
+    stale = bool(max_age > 0 and (as_of is None or (today - as_of).days > max_age))
+    return {"as_of": as_of, "stale": stale, "max_age_days": max_age}
+
+
+def _ozon_visible_bases(db: Session, base_map: dict, detail: dict,
+                        stock: dict, in_way: dict, today: date) -> tuple[set, set]:
+    """Множества (живые, с движением за 730 дней) по базовым артикулам.
+
+    Живые — остаток/в пути/продажи в окне. Движение за 2 года показывает товар
+    в таблице, даже если текущее окно пустое (как у WB), но решение по нему
+    принимает движок (мёртвый запас).
+    """
+    movement: set = set()
+    history_from = today - timedelta(days=730)
+    for dt, oid, base in db.execute(
+        select(models.OzonDetailRow.date, models.OzonDetailRow.offer_id,
+               models.OzonDetailRow.base_article)
+        .where(models.OzonDetailRow.date >= history_from)
+    ):
+        if dt is None:
+            continue
+        key = (_canon_article(base) or base_map.get(_canon_article(oid))
+               or _canon_article(oid))
+        if key:
+            movement.add(key)
+    for dt, art in db.execute(
+        select(models.Sale.date, models.Sale.article).where(
+            models.Sale.marketplace_id == _oz_id(db),
+            models.Sale.date >= history_from,
+        )
+    ):
+        if dt is None:
+            continue
+        key = base_map.get(_canon_article(art)) or _canon_article(art)
+        if key:
+            movement.add(key)
+    has_life = {k for k, v in stock.items() if _num(v) > 0}
+    has_life |= {k for k, v in in_way.items() if _num(v) > 0}
+    has_life |= {k for k, v in detail.items() if _num(v.get("cur")) > 0}
+    has_life |= movement
+    return has_life, movement
 
 
 def _floor_price(f: dict, s: dict) -> Optional[float]:
@@ -429,8 +616,11 @@ def _base_row_ozon(f: dict) -> dict:
         "offers_count": f.get("offers_count", 1), "offers": f.get("offers", []),
         "price": f["price"], "old_price": f.get("old_price"),
         "ozon_discount_pct": f.get("ozon_discount_pct"),
+        "price_min": f.get("price_min"), "price_max": f.get("price_max"),
+        "price_spread_pct": f.get("price_spread_pct"),
         "current_vis": f["price"], "current_price": f["price"],
-        "floor_price": f.get("floor_price"), "net_cost": f.get("net_cost"),
+        "floor_price": f.get("floor_price"), "floor_source": f.get("floor_source"),
+        "net_cost": f.get("net_cost"),
         "value": f.get("value"), "supplier": f.get("supplier", ""),
         "comm_rate": f.get("comm_rate"),
         "logistics_unit": f.get("logistics_unit"), "storage_unit": f.get("storage_unit"),
@@ -455,6 +645,11 @@ def _base_row_ozon(f: dict) -> dict:
 
 
 def _apply_target(base: dict, f: dict, target: float, action: str, reason: str) -> dict:
+    # Повышение никогда не оставляем ниже пола безубыточности: иначе товар
+    # продолжает продаваться в убыток. Это же делает «минимальные цены».
+    floor = _num(f.get("floor_price"))
+    if action == "RAISE" and floor > target:
+        target = floor
     target = max(round(target, 2), 1.0)
     cur = f["price"]
     base.update(
@@ -599,7 +794,7 @@ def _decide_ozon(f: dict, s: dict) -> dict:
     # «не докупается — последние единицы» (RAISE на max_raise), либо обязательный шаг.
     if doc < doc_low:
         if not repl:
-            target = price * (1 + max_raise / 100)
+            target = max(price * (1 + max_raise / 100), _num(f.get("floor_price")))
             if (target - price) / price * 100 >= _num(s["min_delta_pct"]):
                 return _apply_target(
                     base, f, target, "RAISE",
@@ -758,11 +953,28 @@ def recommendations_ozon(
     prods = _product_map(db)
     span = max((date_to - date_from).days + 1, 1)
 
+    econ_fb = _ozon_econ_fallback(db, date_to, s)
+    freshness = _ozon_sales_freshness(db, today, s)
+    has_life, movement = _ozon_visible_bases(db, base_map, detail, stock, in_way, today)
+    show_zero = bool(s.get("show_zero"))
+    block_stale = (bool(s.get("ozon_block_lower_on_stale_sales", True))
+                   and bool(freshness.get("stale")))
+    uniform = bool(s.get("ozon_uniform_price", True))
+    max_spread = _num(s.get("ozon_uniform_max_spread_pct"), 30.0)
+
     only = {_canon_article(a) for a in only_bases} if only_bases else None
 
     rows = []
+    hidden_dead = 0
+    no_cost = 0
+    stale_blocked = 0
+    spread_blocked = 0
     for base, g in groups.items():
         if only is not None and base not in only:
+            continue
+        # T-21-аналог для Ozon: по умолчанию прячем товары без остатка/движения.
+        if base not in has_life and not show_zero:
+            hidden_dead += 1
             continue
         price = g["price"]
         mrow = mrows.get(base) or {}
@@ -779,11 +991,16 @@ def recommendations_ozon(
         last_days = (today - last).days if last else 999
         st = stock.get(base)
         iw = in_way.get(base)
+        prices = [_num(o.get("price")) for o in g["offers"] if _num(o.get("price")) > 0]
+        pmin = min(prices) if prices else price
+        pmax = max(prices) if prices else price
+        spread = round((pmax - pmin) / pmax * 100, 1) if pmax > 0 else 0.0
         f = {
             "article": base, "name": (prod.name if prod else "") or str(mrow.get("name") or ""),
             "nm_id": g.get("nm_id", ""), "offers": g["offers"],
             "offers_count": g.get("offers_count", len(g["offers"])),
             "price": price, "old_price": g.get("old_price"),
+            "price_min": pmin, "price_max": pmax, "price_spread_pct": spread,
             "ozon_discount_pct": (round((g["old_price"] - price) / g["old_price"] * 100, 1)
                                   if g.get("old_price") else 0.0),
             "stock": st, "in_way": iw,
@@ -799,13 +1016,86 @@ def recommendations_ozon(
         if ue:
             f.update(ue)
             f["net_cost"] = net_cost or ue.get("net_cost", 0.0)
+            f["floor_source"] = "detail"
         else:
-            f.update({"comm_rate": None, "logistics_unit": 0.0, "storage_unit": 0.0,
-                      "services_unit": 0.0, "other_unit": 0.0})
+            # T-82-аналог: своей unit-экономики нет — берём медианы связки
+            # (или константы настроек), иначе пол заведомо ниже безубытка.
+            f.update({k: econ_fb.get(k) for k in
+                      ("comm_rate", "logistics_unit", "storage_unit",
+                       "services_unit", "other_unit")})
+            f["floor_source"] = econ_fb.get("source", "settings")
+        if net_cost <= 0:
+            f["floor_source"] = "no_cost"
+            no_cost += 1
         f["return_rate"] = _num(mrow.get("return_rate"))
-        f["floor_price"] = _floor_price(f, s)
+        f["floor_price"] = (None if f["floor_source"] == "no_cost"
+                            else _floor_price(f, s))
         f["stock_value"] = round((st or 0) * net_cost, 2)
         rows.append(_decide_ozon(f, s))
+
+    # Активные товары без цены (есть остаток/в пути, но нет строки в снапшоте):
+    # показываем строкой SKIP, иначе они молча выпадают из автопилота.
+    priced_bases = set(groups)
+    for base in sorted((set(stock) | set(in_way)) - priced_bases):
+        if only is not None and base not in only:
+            continue
+        st, iw = stock.get(base), in_way.get(base)
+        if not (_num(st) > 0 or _num(iw) > 0):
+            continue
+        prod = prods.get(base)
+        drow = detail.get(base) or {}
+        last = drow.get("last")
+        f = {
+            "article": base, "name": (prod.name if prod else ""), "nm_id": "",
+            "offers": [], "offers_count": 0,
+            "price": 0.0, "old_price": None,
+            "price_min": None, "price_max": None, "price_spread_pct": None,
+            "ozon_discount_pct": 0.0, "stock": st, "in_way": iw,
+            "velocity": round(_num(drow.get("cur")) / span, 2), "v_proj": 0.0,
+            "trend": 1.0,
+            "last_sale_days_ago": (today - last).days if last else 999,
+            "net_cost": _num(getattr(prod, "net_cost", 0)) if prod else 0.0,
+            "value": _num(getattr(prod, "value", 0)) if prod else 0.0,
+            "supplier": getattr(prod, "supplier", "") if prod else "",
+            "replenishable": bool(getattr(prod, "replenishable", False)) if prod else False,
+            "margin_pct": 0.0,
+            "comm_rate": None, "logistics_unit": 0.0, "storage_unit": 0.0,
+            "services_unit": 0.0, "other_unit": 0.0,
+            "floor_price": None, "floor_source": "no_price", "stock_value": 0.0,
+        }
+        row = _base_row_ozon(f)
+        row.update(action="SKIP", status="skipped_no_price",
+                   reason="нет цены Ozon — вытяните Ozon Цены (карточка/оффер "
+                          "не попали в снимок цен)")
+        rows.append(row)
+
+    # Устаревшая детализация: «продаж нет» может значить «данные не загружены».
+    # Снижение блокируем, повышение/держать — нет.
+    if block_stale:
+        for r in rows:
+            if r.get("action") in ("LOWER", "HALVE") and r.get("status") == "suggested":
+                r["action"] = "SKIP"
+                r["status"] = "skipped_stale_sales"
+                _reason_add(
+                    r, "нет свежей детализации Ozon"
+                       f" (последняя {freshness.get('as_of')}): снижение "
+                       "заблокировано, вытяните Ozon Детализация")
+                stale_blocked += 1
+
+    # Унификация цены: при большом разбросе размеров не поднимаем дешёвые
+    # размеры скачком — строку отдаём на ручную проверку.
+    if uniform and max_spread > 0:
+        for r in rows:
+            if (r.get("action") in ("RAISE", "LOWER")
+                    and r.get("status") == "suggested"
+                    and _num(r.get("price_spread_pct")) > max_spread):
+                r["action"] = "SKIP"
+                r["status"] = "skipped_price_spread"
+                _reason_add(
+                    r, f"разброс цен размеров {_num(r.get('price_spread_pct')):.0f}% "
+                       f"> {max_spread:.0f}% — унификация подняла бы дешёвый размер "
+                       "скачком, проверьте вручную")
+                spread_blocked += 1
 
     # Режим кассы: срочность ослабляет мягкость снижения, «деньги есть» — усиливает.
     _urgency = _cash_flow_bias(s)
@@ -840,29 +1130,67 @@ def recommendations_ozon(
     avg_annual_yield = (round(sum(float(r.get("annual_yield_pct") or 0) for r in annual_known) / len(annual_known), 1)
                         if annual_known else None)
     firm_yield_below = bool(annual_known) and avg_annual_yield is not None and avg_annual_yield < deposit_pct
+
+    prices_age_hours = None
+    if updated_at is not None:
+        try:
+            prices_age_hours = round(max(
+                0.0, (datetime.now() - updated_at).total_seconds() / 3600.0), 1)
+        except (TypeError, ValueError):
+            prices_age_hours = None
+    prices_max_age = _num(s.get("ozon_prices_max_age_hours"), 24.0)
+    prices_stale = bool(prices_age_hours is not None and prices_max_age > 0
+                        and prices_age_hours > prices_max_age)
     return {
         "rows": rows, "count": len(rows),
         "date_from": str(date_from), "date_to": str(date_to),
         "prices_source": source,
         "prices_updated_at": updated_at.isoformat() if updated_at else None,
+        "prices_age_hours": prices_age_hours,
+        "prices_stale": prices_stale,
+        "sales_as_of": str(freshness["as_of"]) if freshness.get("as_of") else None,
+        "sales_stale": bool(freshness.get("stale")),
+        "sales_max_age_days": freshness.get("max_age_days"),
+        "total": len(rows),
+        "hidden_dead": hidden_dead,
+        "active": len(set(has_life) | priced_bases),
+        "with_stock": sum(1 for r in rows if _num(r.get("stock")) > 0),
+        "no_cost": no_cost,
+        "cost_estimated": 0,
+        "stale_blocked": stale_blocked,
+        "spread_blocked": spread_blocked,
+        "ozon_uniform_price": uniform,
+        "ozon_uniform_max_spread_pct": max_spread,
+        "floor_sources": {
+            src: sum(1 for r in rows if r.get("floor_source") == src)
+            for src in ("detail", "cabinet", "settings", "no_cost", "no_price")
+        },
         "main_influence": {"count": len(main_map or {})},
         "annual_yield_known": len(annual_known),
         "annual_yield_low": len(annual_low),
         "annual_yield_avg": avg_annual_yield,
         "annual_yield_firm_below_deposit": firm_yield_below,
         "deposit_annual_pct": deposit_pct,
+        "as_of": str(today),
     }
 
 
 # ---------------------------------------------------------------------------
 # Применение
 # ---------------------------------------------------------------------------
-def _expand_offers(r: dict) -> list:
-    """Офферы строки для import/prices: каждый оффер × (target/price − 1)."""
+def _expand_offers(r: dict, s: Optional[dict] = None) -> list:
+    """Офферы строки для import/prices.
+
+    `ozon_uniform_price=True` (по умолчанию) — каждому офферу отправляется одна
+    и та же абсолютная целевая цена: единая цена для всех размеров базового
+    артикула. `False` — прежний пропорциональный сдвиг (target/price − 1),
+    сохраняющий относительные различия размеров.
+    """
     offers = r.get("offers") or []
     price, target = _num(r.get("price")), _num(r.get("target_price"))
     if not offers or price <= 0 or target <= 0:
         return []
+    uniform = bool((s or {}).get("ozon_uniform_price", True))
     delta = target / price - 1
     pushed = []
     for o in offers:
@@ -870,7 +1198,15 @@ def _expand_offers(r: dict) -> list:
         offer_id = str(o.get("offer_id") or "").strip()
         if not offer_id or op <= 0:
             continue
-        pushed.append({"offer_id": offer_id, "price": max(1.0, round(op * (1 + delta), 2))})
+        new_price = (round(max(1.0, target), 2) if uniform
+                     else max(1.0, round(op * (1 + delta), 2)))
+        item = {"offer_id": offer_id, "price": new_price}
+        # Цена не может быть выше зачёркнутой (old_price). Если подняли выше —
+        # поднимаем и old_price (скидка 0), иначе Ozon пересчитает/отклонит.
+        old = _num(o.get("old_price"))
+        if old > 0 and new_price > old:
+            item["old_price"] = new_price
+        pushed.append(item)
     return pushed
 
 
@@ -888,10 +1224,10 @@ def _recent_applied(db: Session, cooldown_days: int,
 
 
 def _pushed_items_ozon(rows: list, s: dict, applied_past: set) -> list:
-    """Строки → плоский список офферов для import/prices (со сдвигом по базе).
+    """Строки → плоский список офферов для import/prices.
 
-    Для каждой строки считаем коэффициент delta = target/price − 1 и применяем
-    его к каждому офферу (сохраняем относительные различия размеров).
+    При `ozon_uniform_price` все офферы базового артикула получают одну
+    абсолютную цену; иначе — прежний коэффициент target/price − 1.
     """
     items: list = []
     for r in rows:
@@ -904,7 +1240,7 @@ def _pushed_items_ozon(rows: list, s: dict, applied_past: set) -> list:
                 _reason_add(r, f"кулдаун {int(s['cooldown_days'])} дн. "
                                "после предыдущего изменения")
             continue
-        pushed = _expand_offers(r)
+        pushed = _expand_offers(r, s)
         if not pushed:
             r["status"] = "skipped_no_offer"
             _reason_add(r, "нет валидных офферов Ozon для отправки")
@@ -941,6 +1277,73 @@ def _record_ozon(db: Session, rows: list, applied_at: Optional[datetime],
     db.commit()
 
 
+class PriceStaleError(Exception):
+    """Цены Ozon разошлись со снимком: применять нельзя, нужен пересчёт."""
+
+
+def _verify_live_prices(prov, rows: list) -> None:
+    """Сверка цен перед отправкой с живым API Ozon.
+
+    Рекомендации считаются по снимку `price_snapshots`; если с момента пула
+    цену изменили вручную в Ozon (или снимок устарел), отправка «целевой»
+    цены затрёт чужое решение. Расхождение больше max(1 ₽, 0.5%) блокирует
+    применение (PriceStaleError → HTTP 409), чтобы пользователь пересчитал.
+    """
+    expected: dict = {}
+    for r in rows:
+        if not r.get("_pushed_offers"):
+            continue
+        for o in r.get("offers") or []:
+            oid = str(o.get("offer_id") or "").strip()
+            op = _num(o.get("price"))
+            if oid and op > 0:
+                expected[oid] = op
+    if not expected:
+        return
+    try:
+        live = _normalize_ozon_prices(prov.get_prices())
+    except Exception:  # noqa: BLE001 — не блокируем, если живые цены не получены
+        return
+    bad = []
+    for oid, old in expected.items():
+        hit = live.get(oid)
+        if not hit:  # оффер скрыт/архивирован — окончательную проверку сделает Ozon
+            continue
+        new = _num(hit.get("price"))
+        if new <= 0:
+            continue
+        if abs(new - old) > max(1.0, old * 0.005):
+            bad.append(f"{oid}: было {old:.2f} ₽, сейчас {new:.2f} ₽")
+    if bad:
+        more = f" (ещё {len(bad) - 5})" if len(bad) > 5 else ""
+        raise PriceStaleError(
+            "Цены Ozon изменились после расчёта рекомендаций — обновите цены "
+            "и пересчитайте: " + "; ".join(bad[:5]) + more)
+
+
+def _block_stale_lowers(db: Session, rows: list, s: dict,
+                        today: Optional[date] = None) -> int:
+    """Защита при применении: не снижаем цену на устаревшей детализации.
+
+    Строки приходят из UI и могли быть посчитаны до загрузки свежих продаж.
+    """
+    if not bool(s.get("ozon_block_lower_on_stale_sales", True)):
+        return 0
+    fresh = _ozon_sales_freshness(db, today or date.today(), s)
+    if not fresh.get("stale"):
+        return 0
+    n = 0
+    for r in rows:
+        if r.get("action") in ("LOWER", "HALVE") and r.get("status") == "suggested":
+            r["action"] = "SKIP"
+            r["status"] = "skipped_stale_sales"
+            _reason_add(
+                r, "нет свежей детализации Ozon"
+                   f" (последняя {fresh.get('as_of')}): снижение заблокировано")
+            n += 1
+    return n
+
+
 def apply_recommendations_ozon(
     db: Session, settings=None, prices_df=None, provider=None,
     today: Optional[date] = None, main_map: Optional[dict] = None,
@@ -962,6 +1365,7 @@ def apply_recommendations_ozon(
         return {"applied": [], "rows": rows, "pushed": 0,
                 "note": "Нет кандидатов на изменение (все hold/skip или в кулдауне)."}
 
+    _verify_live_prices(prov, rows)
     try:
         result = prov.update_prices(items)
     except Exception as exc:  # noqa: BLE001
@@ -986,6 +1390,8 @@ def apply_rows_ozon(
     s = merge_settings(settings or {})
     rows = [dict(r) for r in rows]
     now = datetime.now()
+    # UI-строки могли быть посчитаны до загрузки свежих продаж: не снижаем.
+    _block_stale_lowers(db, rows, s, today)
     applied_past = _recent_applied(db, int(s["cooldown_days"]), today)
     items = _pushed_items_ozon(rows, s, applied_past)
     prov = provider or _oz_provider(db)
@@ -993,6 +1399,7 @@ def apply_rows_ozon(
         _record_ozon(db, rows, applied_at=now)
         return {"applied": [], "rows": rows, "pushed": 0,
                 "note": _nothing_applied_note(rows, s)}
+    _verify_live_prices(prov, rows)
     try:
         result = prov.update_prices(items)
     except Exception as exc:  # noqa: BLE001
@@ -1014,8 +1421,9 @@ def apply_min_prices_ozon(
 ) -> dict:
     """Минимальные (break-even) цены Ozon: где витрина ниже пола — поднимаем до пола.
 
-    Офферы поднимаются пропорционально (target/price − 1), чтобы сохранить
-    относительные различия размеров. Журнал — action=MIN (вне кулдауна).
+    При `ozon_uniform_price` все офферы базового артикула получают одну цену —
+    пол (он посчитан по представителю, самому дорогому офферу, поэтому снизу
+    безопасно); иначе — прежний пропорциональный сдвиг. Журнал — action=MIN.
     """
     s = merge_settings(settings or {})
     if rows is None:
@@ -1046,13 +1454,14 @@ def apply_min_prices_ozon(
     prov = provider or _oz_provider(db)
     items = []
     for r in targets:
-        pushed = _expand_offers(r)
+        pushed = _expand_offers(r, s)
         if pushed:
             r["_pushed_offers"] = pushed
             items.extend(pushed)
     if not items:
         return {"applied": [], "pushed": 0, "skipped": no_offer,
                 "note": "Нет офферов для отправки минимальных цен."}
+    _verify_live_prices(prov, targets)
     now = datetime.now()
     try:
         result = prov.update_prices(items)

@@ -19,7 +19,7 @@ def _mp(db):
 
 def _seed(db, base, *, name="Товар", net_cost=300, price=1000, old_price=None,
           stock=100, in_way=0, sizes=(), sells=(), replenishable=False, value=0,
-          set_name=True):
+          set_name=True, fresh_sales=True):
     """Засевает Ozon-товар: продукт, снимок цен (офферы), остаток, детализацию."""
     if set_name:
         db.add(models.Product(article=base, name=name, net_cost=net_cost,
@@ -41,6 +41,15 @@ def _seed(db, base, *, name="Товар", net_cost=300, price=1000, old_price=No
             offer_id=base, base_article=base, name=name, quantity=qty, return_qty=ret,
             seller_price=price, amount=price * qty,
             commission=-price * qty * 0.10, standard_fee=-50.0, income=price * qty * 0.8,
+        ))
+    # Глобальный маркер свежести детализации: без него stale-guard блокирует
+    # снижение (as_of=None => устарело) — это корректное поведение для реала.
+    if fresh_sales:
+        db.add(models.OzonDetailRow(
+            op_key=f"__fresh__-{base}", source="api", date=TODAY - timedelta(days=1),
+            offer_id="__fresh__", base_article="__fresh__", name="fresh",
+            quantity=0, return_qty=0, seller_price=0, amount=0,
+            commission=0, standard_fee=0, income=0,
         ))
     db.commit()
 
@@ -206,13 +215,17 @@ def test_expand_offers_preserves_relative_difference(db):
     groups = oz._group_offers(oz._normalize_ozon_prices(df), oz._offer_base_map(db))
     r = groups["TIE"]
     r["target_price"] = r["price"] * 0.9
-    pushed = oz._expand_offers(r)
+    pushed = oz._expand_offers(r, {"ozon_uniform_price": False})
     by = {p["offer_id"]: p["price"] for p in pushed}
     assert by["TIE-42"] == 900.0 and by["TIE-43"] == 1080.0
 
 
 def test_apply_rows_ozon_pushes_and_journals(db, stub_oz):
     _seed(db, "OZ-1", stock=100, price=1000, sells=[])
+    stub_oz.get_prices = lambda: pd.DataFrame({
+        "offer_id": ["OZ-1"], "product_id": ["P1"],
+        "price_price": [1000.0], "price_old_price": [0.0], "price_min_price": [0.0],
+    })
     rec = oz.recommendations_ozon(db)
     rows = rec["rows"]
     res = oz.apply_rows_ozon(db, rows, provider=stub_oz)
@@ -225,6 +238,10 @@ def test_apply_rows_ozon_pushes_and_journals(db, stub_oz):
 
 def test_apply_cooldown_skips(db, stub_oz):
     _seed(db, "OZ-1", stock=100, price=1000, sells=[])
+    stub_oz.get_prices = lambda: pd.DataFrame({
+        "offer_id": ["OZ-1"], "product_id": ["P1"],
+        "price_price": [1000.0], "price_old_price": [0.0], "price_min_price": [0.0],
+    })
     db.add(models.PriceChange(article="OZ-1", calculated_at=date.today(),
                               applied_at=date.today(), action="LOWER", status="applied"))
     db.commit()
@@ -238,6 +255,10 @@ def test_apply_cooldown_skips(db, stub_oz):
 
 def test_apply_min_prices_raises_to_floor(db, stub_oz):
     _seed(db, "OZ-1", stock=100, price=300, net_cost=300, sells=[(1, 2, 0)])
+    stub_oz.get_prices = lambda: pd.DataFrame({
+        "offer_id": ["OZ-1"], "product_id": ["P1"],
+        "price_price": [300.0], "price_old_price": [0.0], "price_min_price": [0.0],
+    })
     rec = oz.recommendations_ozon(db)
     row = _row(rec, "OZ-1")
     assert row["price"] < row["floor_price"]

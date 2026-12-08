@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import pandas as pd
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app import models
@@ -2147,9 +2147,16 @@ def _num_or_none(value):
 
 def upsert_ozon_price_snapshots(db, df: pd.DataFrame) -> int:
     """Снимок цен/скидок Ozon (v5/product/info/prices) -> price_snapshots.
+
     Схема Ozon: offer_id (артикул), product_id, price_price (текущая),
     price_old_price (зачёркнутая), price_min_price. Артикул включает размер,
-    поэтому size доопределяется резолвером (для цен по размеру/артикулу).
+    поэтому base_article/size доопределяются резолвером (см. ozon_article).
+
+    Снимок — это кэш «как сейчас на витрине», а не история (история решений
+    живёт в price_changes). Поэтому срез Ozon заменяется атомарно: старые
+    строки удаляются, новые вставляются в одной транзакции. Так исчезают
+    делистнутые офферы и не остаётся дублей. updated_at выставляется явно —
+    раньше on_conflict его не трогал, и дата «застывала».
     """
     if df is None or df.empty:
         return 0
@@ -2175,7 +2182,6 @@ def upsert_ozon_price_snapshots(db, df: pd.DataFrame) -> int:
         "marketplace": "ozon",
         "article": df["offer_id"].astype(str).str.strip(),
         "nm_id": col("product_id", "").astype(str).str.strip(),
-        "size": "",
         "price": price,
         "discounted_price": price,
         "discount": discount.round(2),
@@ -2184,18 +2190,27 @@ def upsert_ozon_price_snapshots(db, df: pd.DataFrame) -> int:
     out = out[(out["price"] > 0)].drop_duplicates("article")
     if out.empty:
         return 0
+
+    # Каноническая карта оффер→(база, размер): карточки Ozon приоритетнее,
+    # иначе — правило хвоста/размера из ozon_article.
     omap = _ozon_base_map(db, out["article"])
+    bases, sizes = [], []
+    for offer in out["article"]:
+        base, size, _method = omap.get(offer, ("", "", "whole"))
+        bases.append(base or offer)
+        sizes.append(size or "")
+    out["base_article"] = bases
+    out["size"] = sizes
+
+    now = datetime.now()
+    values = []
     for rec in out.to_dict("records"):
-        rec["size"] = omap.get(rec["article"], ("", "", ""))[1]
-        rec["base_article"] = omap.get(rec["article"], ("", "", ""))[0] or rec["article"]
-    values = [dict(r) for r in out.to_dict("records")]
-    ins = insert(models.PriceSnapshot)
-    stmt = ins.on_conflict_do_update(
-        index_elements=["article", "size"],
-        set_={c: ins.excluded[c]
-              for c in ["nm_id", "base_article", "price", "discounted_price", "discount"]},
-    )
-    db.execute(stmt, values)
+        rec["updated_at"] = now
+        values.append(rec)
+    # (article, size) — ключ таблицы; после drop_duplicates("article") дублей нет.
+    db.execute(delete(models.PriceSnapshot)
+               .where(models.PriceSnapshot.marketplace == "ozon"))
+    db.execute(insert(models.PriceSnapshot), values)
     db.commit()
     return len(values)
 

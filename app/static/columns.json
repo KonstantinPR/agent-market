@@ -6970,6 +6970,18 @@
       "label": "Цена до скидки, руб"
     },
     {
+      "k": "price_min",
+      "label": "Мин. цена размера, руб"
+    },
+    {
+      "k": "price_max",
+      "label": "Макс. цена размера, руб"
+    },
+    {
+      "k": "price_spread_pct",
+      "label": "Разброс цен размеров, %"
+    },
+    {
       "k": "ozon_discount_pct",
       "label": "Скидка Ozon, %"
     },
@@ -6992,6 +7004,10 @@
     {
       "k": "floor_price",
       "label": "Пол (break-even), руб"
+    },
+    {
+      "k": "floor_source",
+      "label": "Источник пола"
     },
     {
       "k": "margin_pct",
