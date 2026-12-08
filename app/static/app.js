@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "238";
+const UI_VERSION = "239";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -15936,10 +15936,10 @@ async function commitPackingDraft() {
 
 async function downloadPackingExcel() {
   if (!packingDraft) { packingMsg("Сначала сформируйте черновик", true); return; }
-  packingMsg("Формирую Excel…");
+  packingMsg("Готовлю Excel…");
   try {
-    // Экспорт повторяет «Вид таблицы»: скрытые колонки не попадают в файл,
-    // порядок и колонки связок берутся из текущего черновика.
+    // Экспорт повторяет выбор таблицы: скрытые колонки не попадают в файл,
+    // порядок их колонок сохранён (а не «текущая» путаница от таблицы).
     const cp = colViewParam("wh-packing").replace(/^cols=/, "");
     const resp = await fetch("/api/packing/export", {
       method: "POST",
@@ -15951,11 +15951,27 @@ async function downloadPackingExcel() {
       try { detail = (await resp.json()).detail || ""; } catch (e) { /* не JSON */ }
       throw new Error(resp.status + " " + detail);
     }
-    await downloadResponse(resp, "packing.xlsx");
-    const count = resp.headers.get("X-Count");
-    packingMsg("Excel выгружен" + (count != null ? " · строк: " + fmt(count) : "") + ". " + packingDraftSummary());
+    const blob = await resp.blob();
+    const stamp = (packingDraft.date_to || "draft").replace(/[^0-9-]/g, "") || "draft";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "packing_" + stamp + ".xlsx";
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(a.href);
+    packingMsg("Excel выгружен");
   } catch (err) {
-    packingMsg("Ошибка экспорта: " + String(err.message || err), true);
+    packingMsg("Ошибка: " + err.message, true);
+  }
+}
+
+async function uploadPackingToDisk() {
+  if (!packingDraft) { packingMsg("Сначала сформируйте черновик", true); return; }
+  packingMsg("Сохраняю на диск…");
+  try {
+    const r = await apiPost("/packing/to-disk", { draft: packingDraft });
+    packingMsg("На диске: " + (r.path || r.file || "ok"));
+  } catch (err) {
+    packingMsg("Ошибка: " + err.message, true);
   }
 }
 
@@ -16002,4 +16018,5 @@ document.addEventListener("click", async (e) => {
   if (t.id === "btnPackingCommit" || t.closest("#btnPackingCommit")) { try { await commitPackingDraft(); } catch(e2){ packingMsg(String(e2.message||e2), true); } }
   if (t.id === "btnPackingRefreshHistory" || t.closest("#btnPackingRefreshHistory")) { try { await renderPackingHistory(); } catch(e2){ packingMsg(String(e2.message||e2), true); } }
   if (t.id === "btnPackingExport" || t.closest("#btnPackingExport")) { try { await downloadPackingExcel(); } catch(e2){ packingMsg(String(e2.message||e2), true); } }
+  if (t.id === "btnPackingToDisk" || t.closest("#btnPackingToDisk")) { try { await uploadPackingToDisk(); } catch (err) { packingMsg("Ошибка: " + err.message, true); } }
 });

@@ -98,6 +98,21 @@ def api_packing_export(payload: dict = Body(...)):
     )
 
 
+@router.post("/packing/to-disk")
+def api_packing_to_disk(payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Сохранить текущий черновик упаковочного листа в папку аналитики (диск/Google Drive)."""
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else payload
+    if not isinstance(draft, dict) or not draft.get("items"):
+        raise HTTPException(status_code=400, detail="Сначала сформируйте черновик упаковочного листа")
+    from app.services import cabinets as cabinet_service
+
+    info = cabinet_service.get_active() or cabinet_service.db_active_info(db)
+    try:
+        res = packing_service.export_draft_to_analytics(db, draft, info)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(e))
+    return res
+
 @router.get("/packing/{packing_id}")
 def api_packing_get(packing_id: int, db: Session = Depends(get_db)):
     try:
