@@ -403,13 +403,19 @@ def draft_excel_bytes(draft: dict, cols: Optional[str] = None) -> bytes:
     по открытой книге было видно, за какое окно посчитаны экономические поля.
     """
     df = export_draft_frame(draft, cols)
-    sheets = {"Упаковочный лист": df}
+    main_sheet = "Упаковочный лист"
+    sheets = {main_sheet: df}
     try:
         from_ = date.fromisoformat(str(draft.get("date_from") or ""))
         to_ = date.fromisoformat(str(draft.get("date_to") or ""))
-        sheets[analytics_disk_service.period_sheet_name(from_, to_)] = pd.DataFrame()
+        period = analytics_disk_service.period_sheet_name(from_, to_)
     except ValueError:
-        pass
+        period = ""
+    # Excel requires at least one visible sheet. Keep the period marker as an
+    # empty second sheet (same convention as other analytics reports), but never
+    # produce a workbook with no writable visible sheet.
+    if period and period != main_sheet:
+        sheets[period] = pd.DataFrame()
     return excel_io.dfs_to_excel_stream(sheets).getvalue()
 
 

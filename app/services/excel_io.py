@@ -43,12 +43,19 @@ def dfs_to_excel_stream(sheets: dict[str, pd.DataFrame]) -> BytesIO:
     """Несколько листов одним файлом Excel (имена листов должны быть уникальны)."""
     buf = BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        wrote = 0
         for name, df in sheets.items():
             out = df.copy()
             for col in out.columns:
                 if out[col].dtype == object:
                     out[col] = out[col].map(_sanitize_value)
-            out.to_excel(writer, sheet_name=name[:31], index=False)
+            safe = _sanitize_text(str(name or "Sheet"))[:31] or "Sheet"
+            out.to_excel(writer, sheet_name=safe, index=False)
+            wrote += 1
+        if not wrote:
+            # openpyxl raises "At least one sheet must be visible" on save when the
+            # workbook has no sheets (e.g. empty input). Write a single empty sheet.
+            pd.DataFrame().to_excel(writer, sheet_name="Sheet", index=False)
     buf.seek(0)
     return buf
 
