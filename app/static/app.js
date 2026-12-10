@@ -11887,7 +11887,11 @@ async function openRefresh(apis) {
   const actions = $("#refreshStart") && $("#refreshStart").closest(".modal-actions");
   if (actions) actions.style.display = "";
   const retry = $("#refreshRetry");
-  if (retry) { retry.style.display = ""; retry.textContent = "Догрузить неуспешные"; }
+  if (retry) {
+    retry.style.display = "";
+    retry.textContent = "Догрузить неуспешные";
+    retry.disabled = false;
+  }
   const start = $("#refreshStart");
   if (start) start.style.display = "";
   if (refreshPoll) { clearInterval(refreshPoll); refreshPoll = null; }
@@ -11902,8 +11906,6 @@ async function openRefresh(apis) {
   detail.parentElement.style.display =
     (refreshApis.includes("wb") || refreshApis.includes("ozon")) ? "" : "none";
   $("#refreshStart").disabled = false;
-  const retry = $("#refreshRetry");
-  if (retry) retry.disabled = false;
   $("#refreshSummary").textContent = "";
   $("#refreshList").innerHTML = "";
   setRefreshHistoryVisible(true);
