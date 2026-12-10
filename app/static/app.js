@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "239";
+const UI_VERSION = "240";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -11275,17 +11275,80 @@ async function startRefreshAll() {
 
 // «Дозагрузить недокачанное»: сервер по последнему запуску каждой связки сам
 // определяет упавшие виды выгрузки и перезапускает только их (идемпотентно).
+function showBatchRetryIfNeeded() {
+  const actions = $("#refreshStart") && $("#refreshStart").closest(".modal-actions");
+  if (actions) actions.style.display = "flex";
+  const start = $("#refreshStart");
+  if (start) start.style.display = "none";
+  const btn = $("#refreshRetry");
+  if (!btn) return;
+  const j = refreshJobs && refreshJobs[0];
+  const st = j && j.state;
+  const failed = st && (st.failed || (st.steps || []).filter(s => s.status === "failed").length);
+  const finished = st && st.finished_at;
+  const show = !!(batchMode && j && j.batch && finished && failed > 0);
+  btn.style.display = show ? "" : "none";
+  btn.disabled = !show;
+  if (show) {
+    btn.textContent = "Догрузить неуспешные (" + failed + ")";
+    btn.title = "Запустить заново только упавшие шаги этого прогона (успешные не трогаются). Для автоподгрузки — только упавшие виды.";
+  } else {
+    btn.textContent = "Догрузить неуспешные";
+    btn.style.display = batchMode ? "none" : "";
+  }
+}
+
 async function retryFailedRefresh() {
   const btn = $("#refreshRetry");
   if (btn) btn.disabled = true;
-  $("#refreshSummary").textContent = "Дозагрузка…";
+
+  // Режим массовых действий: догружаем только упавшие шаги этого batch-прогона.
+  if (batchMode && refreshJobs[0] && refreshJobs[0].batch) {
+    const jobId = refreshJobs[0].jobId;
+    $("#refreshSummary").textContent = "Догрузка неуспешных шагов:";
+    try {
+      let data;
+      try {
+        data = await apiPost("/batch/" + jobId + "/retry-failed", { confirmed: false });
+      } catch (err) {
+        // needs_confirm (apply) — спрашиваем подтверждение и повторяем
+        const msg = (err && err.message) || String(err);
+        if (msg.includes("подтверждения") || msg.includes("409")) {
+          const ok = confirm("Догрузка включает применение цен. Подтвердить догрузку (применить цены только для упавших шагов)?");
+          if (!ok) { showBatchRetryIfNeeded(); return; }
+          data = await apiPost("/batch/" + jobId + "/retry-failed", { confirmed: true });
+        } else {
+          throw err;
+        }
+      }
+      const newId = data.job_id;
+      if (!newId) {
+        $("#refreshSummary").textContent = "Догружать нечего";
+        showBatchRetryIfNeeded();
+        return;
+      }
+      batchViewOnly = true;
+      refreshJobs = [{ api: "", jobId: newId, state: null, done: false, batch: true,
+                       label: "Массовые действия (догрузка)", url: "/batch/" + newId }];
+      $("#refreshTitle").textContent = "Массовые действия — догрузка";
+      $("#refreshList").innerHTML = "";
+      renderRefresh();
+      pollRefresh();
+    } catch (err) {
+      $("#refreshSummary").textContent = "Ошибка догрузки: " + apiErrorMessage(err);
+      showBatchRetryIfNeeded();
+    }
+    return;
+  }
+
+  $("#refreshSummary").textContent = "Догрузка:";
   const body = {};
   if (!refreshAllMode && refreshCabId) body.cab_id = refreshCabId;
   try {
     const data = await apiPost("/refresh/retry-failed", body);
     const jobs = data.jobs || [];
     if (!jobs.length) {
-      $("#refreshSummary").textContent = "Докачивать нечего";
+      $("#refreshSummary").textContent = "Догружать нечего";
       if (btn) btn.disabled = false;
       return;
     }
@@ -11295,11 +11358,10 @@ async function retryFailedRefresh() {
     renderRefresh();
     pollRefresh();
   } catch (err) {
-    setStatus("Ошибка дозагрузки: " + err.message, { error: true });
+    setStatus("Ошибка догрузки: " + err.message, { error: true });
     if (btn) btn.disabled = false;
   }
 }
-
 // Период массовых действий: по умолчанию — даты из шапки (там «Последний
 // месяц»), либо пресет, выбранный в самом меню. Меню показывает точные даты,
 // чтобы перед запуском было видно, за какой период пойдут действия.
@@ -11565,14 +11627,12 @@ async function openBatchRun(jobId) {
   refreshApis = [];
   refreshJobs = [{ api: "", jobId, state: null, done: true, batch: true,
                    label: "Массовые действия", url: "/batch/" + jobId }];
-  $("#refreshTitle").textContent = "Массовые действия · подробности";
-  const actions = $("#refreshStart") && $("#refreshStart").closest(".modal-actions");
-  if (actions) actions.style.display = "none";
+  $("#refreshTitle").textContent = "Массовые действия — подробно";
   const detail = $("#refreshDetail");
   if (detail) detail.parentElement.style.display = "none";
   setRefreshBadge(false);
   setRefreshHistoryVisible(false);
-  $("#refreshSummary").textContent = "Загрузка…";
+  $("#refreshSummary").textContent = "Загрузка:";
   $("#refreshList").innerHTML = "";
   try {
     refreshJobs[0].state = await api("/batch/" + jobId);
@@ -11582,6 +11642,7 @@ async function openBatchRun(jobId) {
     return;
   }
   renderRefresh();
+  showBatchRetryIfNeeded();
   const st = refreshJobs[0].state || {};
   const steps = st.steps || [];
   const ok = steps.filter((s) => s.status === "ok").length;
@@ -11590,7 +11651,7 @@ async function openBatchRun(jobId) {
   const parts = [];
   if (when) parts.push("Прогон от " + when);
   if (st.status === "interrupted") parts.push("прерван: сервер перезапускался");
-  else if (failed) parts.push("ошибок: " + failed + " из " + steps.length);
+  else if (failed) parts.push("ошибки: " + failed + " из " + steps.length);
   else parts.push("все шаги ок (" + ok + "/" + steps.length + ")");
   $("#refreshSummary").textContent = parts.join(" · ");
 }
@@ -11613,6 +11674,10 @@ function showRefreshModal() {
   // при возврате к обычному обновлению их надо вернуть.
   const actions = $("#refreshStart") && $("#refreshStart").closest(".modal-actions");
   if (actions) actions.style.display = "";
+  const retry = $("#refreshRetry");
+  if (retry) { retry.style.display = ""; retry.textContent = "Догрузить неуспешные"; }
+  const start = $("#refreshStart");
+  if (start) start.style.display = "";
   const detail = $("#refreshDetail");
   if (detail) {
     // Пустой список API — обычный режим «все кабинеты»: чекбокс показываем.
@@ -11771,6 +11836,7 @@ function renderRefresh() {
   $("#refreshList").innerHTML = h;
   if (summary) $("#refreshSummary").textContent = summary;
   renderRefreshBar(done, total);
+  if (batchMode) showBatchRetryIfNeeded();
   if (!batchViewOnly) {
     const hdr = refreshHeaderText();
     if (hdr.text) setStatus(hdr.text, { error: hdr.error });
@@ -11820,6 +11886,10 @@ async function openRefresh(apis) {
   modal.classList.remove("hidden");
   const actions = $("#refreshStart") && $("#refreshStart").closest(".modal-actions");
   if (actions) actions.style.display = "";
+  const retry = $("#refreshRetry");
+  if (retry) { retry.style.display = ""; retry.textContent = "Догрузить неуспешные"; }
+  const start = $("#refreshStart");
+  if (start) start.style.display = "";
   if (refreshPoll) { clearInterval(refreshPoll); refreshPoll = null; }
   refreshApis = Array.isArray(apis) ? apis : [apis];
   refreshJobs = [];
@@ -11911,6 +11981,7 @@ function pollRefresh() {
       $("#refreshDetail").disabled = false;
       const rb = $("#refreshRetry");
       if (rb) rb.disabled = false;
+      if (batchMode) showBatchRetryIfNeeded();
     }
   }, 1500);
 }

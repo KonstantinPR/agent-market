@@ -1430,7 +1430,7 @@
       </label>
       <div class="modal-actions">
         <button id="refreshStart" class="btn btn-primary">Запустить</button>
-        <button id="refreshRetry" class="btn" title="Повторить только те виды выгрузки, что не докачались в последнем запуске (связки без ключей пропускаются)">Дозагрузить недокачанное</button>
+                <button id="refreshRetry" class="btn" title="Догрузить только упавшие шаги (успешные не трогаются). Для массовых действий — только неуспешные этапы/виды этого прогона.">Догрузить неуспешные</button>
       </div>
     </div>
     <div class="modal-head">
@@ -1491,7 +1491,7 @@
   </div>
 </div>
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=239"></script>
+  <script src="/static/app.js?v=240"></script>
   <div id="xyzDrillModal" class="xyz-modal hidden">
     <div class="xyz-modal-backdrop" id="xyzDrillBackdrop"></div>
     <div class="xyz-modal-dialog" role="dialog" aria-modal="true">

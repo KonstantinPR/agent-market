@@ -91,3 +91,37 @@ def api_batch_minpromo(job_id: int, cab_id: int):
     return FileResponse(
         path, media_type=XLSX_MEDIA,
         filename=f"minpromo_batch{job_id}_{cab_id}.xlsx")
+
+
+@router.post("/batch/{job_id}/retry-failed")
+def api_batch_retry_failed(job_id: int, payload: dict = Body(default={})):
+    """Dogruzka: rerun only failed steps of this batch run."""
+    if not isinstance(payload, dict):
+        payload = {}
+    res = batch_service.retry_failed(job_id=job_id, confirmed=bool(payload.get("confirmed")))
+    if res.get("needs_confirm"):
+        raise HTTPException(
+            status_code=409,
+            detail="Применить цены требует подтверждения. Подтвердите запуск (confirmed=true).",
+        )
+    if res.get("job_id") is None:
+        msg = res.get("rejected") or "Нечего догружать"
+        code = 404 if "Не найден" in msg else 409
+        raise HTTPException(status_code=code, detail=msg)
+    return res
+
+
+@router.post("/batch/retry-failed")
+def api_batch_retry_failed_last(payload: dict = Body(default={})):
+    """Dogruzka by latest batch run with failures."""
+    if not isinstance(payload, dict):
+        payload = {}
+    res = batch_service.retry_failed(job_id=None, confirmed=bool(payload.get("confirmed")))
+    if res.get("needs_confirm"):
+        raise HTTPException(
+            status_code=409,
+            detail="Применить цены требует подтверждения. Подтвердите запуск (confirmed=true).",
+        )
+    if res.get("job_id") is None:
+        raise HTTPException(status_code=409, detail=res.get("rejected") or "Нечего догружать")
+    return res

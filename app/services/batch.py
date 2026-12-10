@@ -378,6 +378,9 @@ def _state(job: dict) -> dict:
         "id": job["id"], "status": job["status"], "scope": job["scope"],
         "actions": job["actions"], "started_at": job["started_at"],
         "finished_at": job["finished_at"], "ok": job["ok"], "failed": job["failed"],
+        "include_detail": bool(job.get("include_detail")),
+        "date_from": job.get("date_from"),
+        "date_to": job.get("date_to"),
         "steps": [_step_out(s) for s in job["steps"]],
         "cabs": [{"id": c["id"], "name": c["name"], "owner": c["owner"],
                   "marketplace": c["marketplace"], "status": c["status"],
@@ -406,14 +409,15 @@ def active_jobs() -> list:
 # --------------------------------------------------------------------- запуск
 
 def run(actions, scope: str = "all", include_detail: bool = False,
-        confirmed: bool = False, date_from=None, date_to=None) -> dict:
-    """Ставит массовый прогон в фоновую нить. Возвращает {job_id, needs_confirm}."""
+        confirmed: bool = False, date_from=None, date_to=None,
+        per_cab: Optional[dict] = None) -> dict:
+    """Ставим массовый прогон в фоновой поток. Возвращает {job_id, needs_confirm}."""
     acts = _normalize_actions(actions)
     if not acts:
-        return {"job_id": None, "rejected": "не выбрано ни одного действия"}
+        return {"job_id": None, "rejected": "Не выбрано ни одного действия"}
     if "apply" in acts and not confirmed:
         return {"job_id": None, "needs_confirm": True,
-                "rejected": "коррекция цен требует подтверждения"}
+                "rejected": "Применить цены требует подтверждения"}
     job = {
         "id": None, "status": "running", "scope": scope, "actions": acts,
         "include_detail": bool(include_detail),
@@ -423,18 +427,115 @@ def run(actions, scope: str = "all", include_detail: bool = False,
     }
     try:
         job["id"] = _create_run(job)
-    except Exception as e:  # noqa: BLE001 — без строки истории прогон не начинаем
+    except Exception as e:  # noqa: BLE001 - сбой записи прогона не роняет UI
         return {"job_id": None,
-                "rejected": f"не удалось сохранить прогон: {str(e)[:200]}"}
+                "rejected": f"Не удалось сохранить прогон: {str(e)[:200]}"}
     job_id = job["id"]
     with _LOCK:
         _JOBS[job_id] = job
     threading.Thread(
         target=_worker,
-        args=(job_id, acts, scope, bool(include_detail), date_from, date_to),
+        args=(job_id, acts, scope, bool(include_detail), date_from, date_to, per_cab),
         daemon=True).start()
     return {"job_id": job_id}
 
+
+def _failed_plan_from_job(data: dict) -> dict[int, dict]:
+    """План догрузки: только упавшие шаги по связкам из сохранённого прогона."""
+    per_cab: dict[int, dict] = {}
+    for cab in (data.get("cabs") or []):
+        try:
+            cab_id = int(cab.get("id"))
+        except (TypeError, ValueError):
+            continue
+        failed_actions = []
+        refresh_kinds = None
+        for st in (cab.get("steps") or []):
+            if st.get("status") != "failed":
+                continue
+            aid = st.get("action")
+            if aid not in _ACTION_BY_ID:
+                continue
+            if aid == "refresh":
+                # Догружаем только упавшие под-шаги автоподгрузки (карточки/остатки/цены/...).
+                kinds = []
+                for ss in (st.get("substeps") or []):
+                    if ss.get("status") == "failed" and ss.get("kind"):
+                        kinds.append(ss["kind"])
+                # Фолбэк: берём упавшие виды из последнего refresh этой связки.
+                if not kinds:
+                    for p in refresh_service.failed_steps_last():
+                        if p.get("cab_id") == cab_id and p.get("api") == cab.get("marketplace"):
+                            kinds = list(p.get("kinds") or [])
+                            break
+                refresh_kinds = kinds or None
+            if aid not in failed_actions:
+                failed_actions.append(aid)
+        if failed_actions:
+            item: dict = {"actions": failed_actions}
+            if refresh_kinds is not None:
+                item["refresh_kinds"] = refresh_kinds
+            per_cab[cab_id] = item
+    return per_cab
+
+
+def retry_failed(job_id: Optional[int] = None, confirmed: bool = False) -> dict:
+    """Догрузка: новый прогон только по упавшим шагам выбранного/последнего batch-прогона."""
+    data = None
+    if job_id is not None:
+        data = job_state(int(job_id))
+    else:
+        # последний прогон с ошибками
+        with _LOCK:
+            candidates = sorted(_JOBS.values(), key=lambda j: j["id"], reverse=True)
+        for j in candidates:
+            if int(j.get("failed") or 0) > 0 and j.get("finished_at"):
+                data = _state(j)
+                break
+        if data is None:
+            # из БД
+            db = SessionLocal()
+            try:
+                rows = db.execute(
+                    select(models.BatchRun).order_by(models.BatchRun.id.desc()).limit(20)
+                ).scalars().all()
+                for r in rows:
+                    if int(r.failed or 0) > 0:
+                        try:
+                            data = json.loads(r.payload or "{}")
+                        except (TypeError, json.JSONDecodeError):
+                            data = None
+                        if data:
+                            break
+            finally:
+                db.close()
+    if not data:
+        return {"job_id": None, "rejected": "Не найден прогон для догрузки"}
+    if not data.get("finished_at") and data.get("status") == "running":
+        return {"job_id": None, "rejected": "Прогон ещё выполняется"}
+    per_cab = _failed_plan_from_job(data)
+    if not per_cab:
+        return {"job_id": None, "rejected": "Неуспешных шагов нет"}
+    acts: list[str] = []
+    for v in per_cab.values():
+        for a in v.get("actions") or []:
+            if a not in acts:
+                acts.append(a)
+    acts = _normalize_actions(acts)
+    if "apply" in acts and not confirmed:
+        return {"job_id": None, "needs_confirm": True,
+                "rejected": "Применить цены требует подтверждения",
+                "actions": acts,
+                "cabs": len(per_cab)}
+    scope = data.get("scope") or "all"
+    include_detail = bool(data.get("include_detail"))
+    date_from = data.get("date_from")
+    date_to = data.get("date_to")
+    # per_cab ключи должны быть int
+    per_cab_int = {int(k): v for k, v in per_cab.items()}
+    return run(acts, scope=scope, include_detail=include_detail,
+               confirmed=confirmed, date_from=date_from, date_to=date_to,
+               per_cab=per_cab_int)
 
 def _run_step(job: dict, step: dict, fn) -> None:
     step["status"] = "running"
@@ -464,22 +565,23 @@ def _wait_refresh(job_id: int, timeout_s: int = 1800) -> dict:
     return {"ok": 0, "failed": 1, "note": "обновление не завершилось за 30 мин"}
 
 
-def _do_refresh(info, include_detail: bool, step: dict) -> tuple:
+def _do_refresh(info, include_detail: bool, step: dict,
+                kinds: Optional[list] = None) -> tuple:
     res = refresh_service.start_refresh(
-        info.marketplace, include_detail=include_detail, cab_id=info.id)
+        info.marketplace, include_detail=include_detail, cab_id=info.id,
+        kinds=kinds)
     if not res.get("job_id"):
-        return (res.get("rejected") or "нечего обновлять", 0)
-    # Ссылка на вложенное задание обновления: job_state() вытянет из него
-    # под-этапы (карточки/остатки/цены/…) для подробного прогресса в модалке.
+        return (res.get("rejected") or "Нечего обновлять", 0)
+    # Ссылку на свежий связки автоподгрузки: job_state() покажет их под
+    # под-шаги (карточки/остатки/цены/…) при обработке прогона в главном.
     step["refresh_job_id"] = res["job_id"]
     r = _wait_refresh(res["job_id"])
     note = f"шагов ок: {r['ok']}, с ошибкой: {r['failed']}"
     if r.get("note"):
-        note += " · " + r["note"]
+        note += " — " + r["note"]
     if r["failed"] and not r["ok"]:
         raise RuntimeError(note)
     return (note, r["ok"])
-
 
 def _do_recalc(db: Session, info, settings: dict) -> tuple:
     rec = _recalc(db, info, settings)
@@ -654,36 +756,44 @@ def _prefill_plan(job: dict, links: list, acts: list, include_detail: bool,
 
 
 def _worker(job_id: int, acts: list, scope: str, include_detail: bool,
-            date_from=None, date_to=None) -> None:
+            date_from=None, date_to=None,
+            per_cab: Optional[dict] = None) -> None:
     job = _JOBS[job_id]
     db = SessionLocal()
     try:
         user = cabinet_service.seed_user(db)
         links = _resolve_cabinets(db, user, scope)
+        if per_cab:
+            wanted = {int(k) for k in per_cab.keys()}
+            links = [info for info in links if info.id in wanted]
 
-        # Предсоздаём весь план: все связки и все выбранные действия со статусом
-        # «ожидание». Модалка сразу показывает, что будет происходить; живой
-        # прогресс потом меняет статусы этих же шагов.
-        _prefill_plan(job, links, acts, include_detail, date_from, date_to)
+        # Предсоздать весь план: по связке и по выбранные действия в статусе
+        # «ожидает». Главный сразу отображает, что будет происходить; когда
+        # прогон дойдёт потом меняем это на шаги.
+        _prefill_plan(job, links, acts, include_detail, date_from, date_to,
+                      per_cab=per_cab)
 
         for info in links:
             cab = next(c for c in job["cabs"] if c["id"] == info.id)
             cab["status"] = "running"
 
             def _step_of(action_id: str) -> dict:
-                return next(
-                    s for s in cab["steps"] if s["action"] == action_id)
+                return next(s for s in cab["steps"] if s["action"] == action_id)
 
             pinned = False
+            cab_plan = (per_cab or {}).get(info.id) or {}
+            cab_acts = [a for a in (cab_plan.get("actions") or acts) if a in _ACTION_BY_ID]
             try:
                 apply_search_path(db, info.schema)
                 pin_search_path(db, info.schema)
                 pinned = True
             except Exception as e:  # noqa: BLE001
-                for aid in acts:
-                    st = _step_of(aid)
+                for aid in cab_acts:
+                    st = next((x for x in cab["steps"] if x["action"] == aid), None)
+                    if not st:
+                        continue
                     st["status"] = "failed"
-                    st["error"] = f"не удалось переключить схему: {e}"[:300]
+                    st["error"] = f"Не удалось подключить схему: {e}"[:300]
                     job["failed"] += 1
                 cab["status"] = "failed"
                 db.rollback()
@@ -692,12 +802,16 @@ def _worker(job_id: int, acts: list, scope: str, include_detail: bool,
             db._active_info = info
             try:
                 settings = _settings(db, info)
-                for aid in acts:
-                    step = _step_of(aid)
+                for aid in cab_acts:
+                    step = next((x for x in cab["steps"] if x["action"] == aid), None)
+                    if not step:
+                        continue
                     if aid == "refresh":
+                        kinds = cab_plan.get("refresh_kinds")
                         _run_step(
                             job, step,
-                            lambda: _do_refresh(info, include_detail, step))
+                            lambda k=kinds: _do_refresh(
+                                info, include_detail, step, kinds=k))
                     elif aid == "promotions":
                         _run_step(job, step, lambda: _do_promotions(db, info))
                     elif aid == "recalc":
@@ -737,8 +851,8 @@ def _worker(job_id: int, acts: list, scope: str, include_detail: bool,
     finally:
         _reset_search_path(db)
         db.close()
-        # Снимок фиксируем ДО смены статуса в памяти: опрос увидит «done»
-        # только когда подробности уже лежат в БД (важно для истории).
+        # Статус фиксируем по смене поля и шаги: чтобы увидел «done»
+        # только после обработки уже лежит в БД (готово для истории).
         finished_at = _now()
         snapshot = _state(job)
         snapshot["status"] = "done"
