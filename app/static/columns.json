@@ -2695,6 +2695,28 @@
    },
    "exportDicts": [
     "export_margin_funnel"
+   ],
+   "dynamicColumns": [
+    "views_prev",
+    "views_365",
+    "opens_prev",
+    "opens_365",
+    "adds_prev",
+    "adds_365",
+    "orders_prev",
+    "orders_365",
+    "cancelled_prev",
+    "cancelled_365",
+    "buyouts_prev",
+    "buyouts_365",
+    "revenue_prev",
+    "revenue_365",
+    "avg_price_prev",
+    "avg_price_365",
+    "margin_prev",
+    "margin_365",
+    "margin_pct_prev",
+    "margin_pct_365"
    ]
   },
   "margin-detail": {
@@ -2913,6 +2935,38 @@
    },
    "exportDicts": [
     "export_margin_detail"
+   ],
+   "dynamicColumns": [
+    "sells_prev",
+    "sells_365",
+    "returns_qty_prev",
+    "returns_qty_365",
+    "revenue_prev",
+    "revenue_365",
+    "commission_prev",
+    "commission_365",
+    "logistics_prev",
+    "logistics_365",
+    "storage_prev",
+    "storage_365",
+    "services_prev",
+    "services_365",
+    "income_prev",
+    "income_365",
+    "payout_total_prev",
+    "payout_total_365",
+    "margin_gross_prev",
+    "margin_gross_365",
+    "net_cost_prev",
+    "net_cost_365",
+    "margin_prev",
+    "margin_365",
+    "margin_per_one_prev",
+    "margin_per_one_365",
+    "margin_pct_prev",
+    "margin_pct_365",
+    "margin_roi_pct_prev",
+    "margin_roi_pct_365"
    ]
   },
   "margin-ozon-detail": {
@@ -3771,91 +3825,91 @@
        "label": "Ср. цена факт, руб",
        "def": true
       },
-       {
-        "k": "stock",
-        "label": "Остаток",
-        "def": true
-       },
-       {
-        "k": "in_way",
-        "label": "В пути",
-        "def": false
-       },
-       {
-        "k": "stock_value",
-        "label": "Остаток, себест.",
-        "def": false
-       },
-       {
-        "k": "views",
-        "label": "Просмотры",
-        "def": false
-       },
-       {
-        "k": "adds",
-        "label": "Добавления в корзину",
-        "def": false
-       },
-       {
-        "k": "orders",
-        "label": "Заказы",
-        "def": true
-       },
-       {
-        "k": "cancelled",
-        "label": "Отмены",
-        "def": false
-       },
-       {
-        "k": "days_in_sale",
-        "label": "В продаже, дн.",
-        "def": true
-       },
-       {
-        "k": "orders_net",
-        "label": "Заказов без отмен",
-        "def": false
-       },
-       {
-        "k": "inflight",
-        "label": "Ждут выкупа",
-        "def": true
-       },
-       {
-        "k": "buyouts",
-        "label": "Выкупы, шт",
-        "def": true
-       },
-       {
-        "k": "backlog",
-        "label": "В корзине",
-        "def": true
-       },
-       {
-        "k": "conv_pct",
-        "label": "Конверсия, %",
-        "def": true
-       },
-       {
-        "k": "demand_strength",
-        "label": "Сила спроса",
-        "def": false
-       },
-       {
-        "k": "conv_to_cart_percent",
-        "label": "Просмотр→Корзина, %",
-        "def": false
-       },
-       {
-        "k": "conv_cart_to_order_percent",
-        "label": "Корзина→Заказ, %",
-        "def": false
-       },
-       {
-        "k": "avg_orders_per_day",
-        "label": "Заказов в день",
-        "def": false
-       },
+      {
+       "k": "stock",
+       "label": "Остаток",
+       "def": true
+      },
+      {
+       "k": "in_way",
+       "label": "В пути",
+       "def": false
+      },
+      {
+       "k": "stock_value",
+       "label": "Остаток, себест.",
+       "def": false
+      },
+      {
+       "k": "views",
+       "label": "Просмотры",
+       "def": false
+      },
+      {
+       "k": "adds",
+       "label": "Добавления в корзину",
+       "def": false
+      },
+      {
+       "k": "orders",
+       "label": "Заказы",
+       "def": true
+      },
+      {
+       "k": "cancelled",
+       "label": "Отмены",
+       "def": false
+      },
+      {
+       "k": "days_in_sale",
+       "label": "В продаже, дн.",
+       "def": true
+      },
+      {
+       "k": "orders_net",
+       "label": "Заказов без отмен",
+       "def": false
+      },
+      {
+       "k": "inflight",
+       "label": "Ждут выкупа",
+       "def": true
+      },
+      {
+       "k": "buyouts",
+       "label": "Выкупы, шт",
+       "def": true
+      },
+      {
+       "k": "backlog",
+       "label": "В корзине",
+       "def": true
+      },
+      {
+       "k": "conv_pct",
+       "label": "Конверсия, %",
+       "def": true
+      },
+      {
+       "k": "demand_strength",
+       "label": "Сила спроса",
+       "def": false
+      },
+      {
+       "k": "conv_to_cart_percent",
+       "label": "Просмотр→Корзина, %",
+       "def": false
+      },
+      {
+       "k": "conv_cart_to_order_percent",
+       "label": "Корзина→Заказ, %",
+       "def": false
+      },
+      {
+       "k": "avg_orders_per_day",
+       "label": "Заказов в день",
+       "def": false
+      },
       {
        "k": "margin_pct",
        "label": "Маржа факт, % от выручки",
@@ -4066,21 +4120,21 @@
        "label": "Цена базовая, руб",
        "def": false
       },
-       {
-        "k": "floor_price",
-        "label": "Пол (break-even), руб",
-        "def": false
-       },
-       {
-        "k": "minpromo_price",
-        "label": "Мин. цена автоакций, руб",
-        "def": true
-       },
-       {
-        "k": "eff",
-        "label": "База расчёта, руб",
-        "def": false
-       },
+      {
+       "k": "floor_price",
+       "label": "Пол (break-even), руб",
+       "def": false
+      },
+      {
+       "k": "minpromo_price",
+       "label": "Мин. цена автоакций, руб",
+       "def": true
+      },
+      {
+       "k": "eff",
+       "label": "База расчёта, руб",
+       "def": false
+      },
       {
        "k": "max_discount_item",
        "label": "Макс. скидка, %",
@@ -4280,16 +4334,16 @@
    },
    "groups": [
     {
-      "title": "Товар",
-      "keys": [
-       "article",
-       "nm_id",
-       "_excl",
-       "name",
-       "supplier",
-       "feedback_rating",
-       "replenishable"
-      ]
+     "title": "Товар",
+     "keys": [
+      "article",
+      "nm_id",
+      "_excl",
+      "name",
+      "supplier",
+      "feedback_rating",
+      "replenishable"
+     ]
     },
     {
      "title": "Цена и скидка",
@@ -4329,34 +4383,34 @@
       "detail_returns_qty"
      ]
     },
-     {
-      "title": "Воронка и конверсия",
-      "keys": [
-       "views",
-       "adds",
-       "orders",
-       "cancelled",
-       "buyouts",
-       "backlog",
-        "conv_pct",
-        "demand_strength",
-        "conv_to_cart_percent",
-        "conv_cart_to_order_percent",
-        "avg_orders_per_day"
-       ]
-      },
-     {
-      "title": "Экономика на единицу",
-      "keys": [
-       "margin_pct",
-       "net_cost",
-       "value",
-       "revenue_per_one",
-       "income_per_one",
-       "commission_per_one",
-       "logistics_per_one",
-       "storage_per_one"
-      ]
+    {
+     "title": "Воронка и конверсия",
+     "keys": [
+      "views",
+      "adds",
+      "orders",
+      "cancelled",
+      "buyouts",
+      "backlog",
+      "conv_pct",
+      "demand_strength",
+      "conv_to_cart_percent",
+      "conv_cart_to_order_percent",
+      "avg_orders_per_day"
+     ]
+    },
+    {
+     "title": "Экономика на единицу",
+     "keys": [
+      "margin_pct",
+      "net_cost",
+      "value",
+      "revenue_per_one",
+      "income_per_one",
+      "commission_per_one",
+      "logistics_per_one",
+      "storage_per_one"
+     ]
     },
     {
      "title": "Акции WB",
@@ -4628,8 +4682,24 @@
     "label": "Продано, шт"
    },
    {
+    "k": "sells_prev",
+    "label": "Продажи, шт (пред. период)"
+   },
+   {
+    "k": "sells_365",
+    "label": "Продажи, шт (365 дн.)"
+   },
+   {
     "k": "returns_qty",
     "label": "Возвращено, шт"
+   },
+   {
+    "k": "returns_qty_prev",
+    "label": "Возвраты, шт (пред. период)"
+   },
+   {
+    "k": "returns_qty_365",
+    "label": "Возвраты, шт (365 дн.)"
    },
    {
     "k": "stock_qty",
@@ -4648,12 +4718,36 @@
     "label": "Выручка"
    },
    {
+    "k": "revenue_prev",
+    "label": "Выручка (пред. период)"
+   },
+   {
+    "k": "revenue_365",
+    "label": "Выручка (365 дн.)"
+   },
+   {
     "k": "commission",
     "label": "Комиссия"
    },
    {
+    "k": "commission_prev",
+    "label": "Комиссия (пред. период)"
+   },
+   {
+    "k": "commission_365",
+    "label": "Комиссия (365 дн.)"
+   },
+   {
     "k": "logistics",
     "label": "Логистика"
+   },
+   {
+    "k": "logistics_prev",
+    "label": "Логистика (пред. период)"
+   },
+   {
+    "k": "logistics_365",
+    "label": "Логистика (365 дн.)"
    },
    {
     "k": "logistics_qty",
@@ -4664,51 +4758,131 @@
     "label": "Хранение (оц)"
    },
    {
+    "k": "storage_prev",
+    "label": "Хранение (РС) (пред. период)"
+   },
+   {
+    "k": "storage_365",
+    "label": "Хранение (РС) (365 дн.)"
+   },
+   {
     "k": "services",
     "label": "Услуги"
+   },
+   {
+    "k": "services_prev",
+    "label": "Сервисы (пред. период)"
+   },
+   {
+    "k": "services_365",
+    "label": "Сервисы (365 дн.)"
    },
    {
     "k": "income",
     "label": "К перечислению за товар"
    },
    {
+    "k": "income_prev",
+    "label": "К перечислению по заказу (пред. период)"
+   },
+   {
+    "k": "income_365",
+    "label": "К перечислению по заказу (365 дн.)"
+   },
+   {
     "k": "payout_total",
     "label": "Итого к перечислению"
    },
    {
+    "k": "payout_total_prev",
+    "label": "Итого к перечислению (пред. период)"
+   },
+   {
+    "k": "payout_total_365",
+    "label": "Итого к перечислению (365 дн.)"
+   },
+   {
     "k": "net_cost",
-     "label": "Себестоимость"
-    },
-    {
-     "k": "value",
-     "label": "Ценность"
-    },
-    {
-     "k": "supplier",
-     "label": "Поставщик"
-    },
-    {
-     "k": "margin_gross",
-     "label": "Маржа, до себестоимости"
-    },
+    "label": "Себестоимость"
+   },
+   {
+    "k": "net_cost_prev",
+    "label": "Себестоимость (пред. период)"
+   },
+   {
+    "k": "net_cost_365",
+    "label": "Себестоимость (365 дн.)"
+   },
+   {
+    "k": "value",
+    "label": "Ценность"
+   },
+   {
+    "k": "supplier",
+    "label": "Поставщик"
+   },
+   {
+    "k": "margin_gross",
+    "label": "Маржа, до себестоимости"
+   },
+   {
+    "k": "margin_gross_prev",
+    "label": "Маржа, до себестоимости (пред. период)"
+   },
+   {
+    "k": "margin_gross_365",
+    "label": "Маржа, до себестоимости (365 дн.)"
+   },
    {
     "k": "margin",
     "label": "Прибыль"
+   },
+   {
+    "k": "margin_prev",
+    "label": "Маржа (пред. период)"
+   },
+   {
+    "k": "margin_365",
+    "label": "Маржа (365 дн.)"
    },
    {
     "k": "margin_per_one",
     "label": "Прибыль на ед."
    },
    {
-     "k": "margin_pct",
-     "label": "Прибыль, %"
-    },
-    {
-     "k": "margin_roi_pct",
-     "label": "Рентаб. затрат, %"
-    },
-    {
-     "k": "margin_pct_income",
+    "k": "margin_per_one_prev",
+    "label": "Маржа на ед. (пред. период)"
+   },
+   {
+    "k": "margin_per_one_365",
+    "label": "Маржа на ед. (365 дн.)"
+   },
+   {
+    "k": "margin_pct",
+    "label": "Прибыль, %"
+   },
+   {
+    "k": "margin_pct_prev",
+    "label": "Маржа, % (пред. период)"
+   },
+   {
+    "k": "margin_pct_365",
+    "label": "Маржа, % (365 дн.)"
+   },
+   {
+    "k": "margin_roi_pct",
+    "label": "Рентаб. затрат, %"
+   },
+   {
+    "k": "margin_roi_pct_prev",
+    "label": "Рентаб. влож., % (пред. период)"
+   },
+   {
+    "k": "margin_roi_pct_365",
+    "label": "Рентаб. влож., % (365 дн.)"
+   },
+   {
+    "k": "margin_pct_income",
     "label": "Прибыль % (к перечисл.)"
    },
    {
@@ -4794,32 +4968,96 @@
     "label": "Просмотры"
    },
    {
+    "k": "views_prev",
+    "label": "Показы (пред. период)"
+   },
+   {
+    "k": "views_365",
+    "label": "Показы (365 дн.)"
+   },
+   {
     "k": "opens",
     "label": "Открытия"
+   },
+   {
+    "k": "opens_prev",
+    "label": "Переходы в карточку (пред. период)"
+   },
+   {
+    "k": "opens_365",
+    "label": "Переходы в карточку (365 дн.)"
    },
    {
     "k": "adds",
     "label": "В корзину"
    },
    {
+    "k": "adds_prev",
+    "label": "В корзину, шт (пред. период)"
+   },
+   {
+    "k": "adds_365",
+    "label": "В корзину, шт (365 дн.)"
+   },
+   {
     "k": "orders",
     "label": "Заказы"
+   },
+   {
+    "k": "orders_prev",
+    "label": "Заказы, шт (пред. период)"
+   },
+   {
+    "k": "orders_365",
+    "label": "Заказы, шт (365 дн.)"
    },
    {
     "k": "cancelled",
     "label": "Отмены"
    },
    {
+    "k": "cancelled_prev",
+    "label": "Отмены, шт (пред. период)"
+   },
+   {
+    "k": "cancelled_365",
+    "label": "Отмены, шт (365 дн.)"
+   },
+   {
     "k": "buyouts",
     "label": "Выкупы"
+   },
+   {
+    "k": "buyouts_prev",
+    "label": "Выкупы, шт (пред. период)"
+   },
+   {
+    "k": "buyouts_365",
+    "label": "Выкупы, шт (365 дн.)"
    },
    {
     "k": "avg_price",
     "label": "Ср. цена"
    },
    {
+    "k": "avg_price_prev",
+    "label": "Средняя цена (пред. период)"
+   },
+   {
+    "k": "avg_price_365",
+    "label": "Средняя цена (365 дн.)"
+   },
+   {
     "k": "revenue",
     "label": "Выручка (оценка)"
+   },
+   {
+    "k": "revenue_prev",
+    "label": "Выручка (пред. период)"
+   },
+   {
+    "k": "revenue_365",
+    "label": "Выручка (365 дн.)"
    },
    {
     "k": "cart_pct",
@@ -4838,8 +5076,24 @@
     "label": "Маржа (оц.)"
    },
    {
+    "k": "margin_prev",
+    "label": "Маржа (пред. период)"
+   },
+   {
+    "k": "margin_365",
+    "label": "Маржа (365 дн.)"
+   },
+   {
     "k": "margin_pct",
     "label": "Маржа, %"
+   },
+   {
+    "k": "margin_pct_prev",
+    "label": "Маржа, % (пред. период)"
+   },
+   {
+    "k": "margin_pct_365",
+    "label": "Маржа, % (365 дн.)"
    },
    {
     "k": "storage_est",
@@ -5044,6 +5298,22 @@
     "label": "Продано, шт"
    },
    {
+    "k": "sells_prev",
+    "label": "Пред. период: продано, шт"
+   },
+   {
+    "k": "sells_365",
+    "label": "365 дней: продано, шт"
+   },
+   {
+    "k": "dyn_sells_prev",
+    "label": "Пред. период: динамика продаж, %"
+   },
+   {
+    "k": "dyn_sells_365",
+    "label": "365 дней: динамика продаж, %"
+   },
+   {
     "k": "returns_qty",
     "label": "Возвращено, шт"
    },
@@ -5052,8 +5322,40 @@
     "label": "Выручка"
    },
    {
+    "k": "revenue_prev",
+    "label": "Пред. период: выручка"
+   },
+   {
+    "k": "revenue_365",
+    "label": "365 дней: выручка"
+   },
+   {
+    "k": "dyn_revenue_prev",
+    "label": "Пред. период: динамика выручки, %"
+   },
+   {
+    "k": "dyn_revenue_365",
+    "label": "365 дней: динамика выручки, %"
+   },
+   {
     "k": "income",
     "label": "К перечислению"
+   },
+   {
+    "k": "income_prev",
+    "label": "Пред. период: к перечислению"
+   },
+   {
+    "k": "income_365",
+    "label": "365 дней: к перечислению"
+   },
+   {
+    "k": "dyn_income_prev",
+    "label": "Пред. период: динамика к перечислению, %"
+   },
+   {
+    "k": "dyn_income_365",
+    "label": "365 дней: динамика к перечислению, %"
    },
    {
     "k": "margin_gross",
@@ -5062,6 +5364,22 @@
    {
     "k": "margin",
     "label": "Прибыль"
+   },
+   {
+    "k": "margin_prev",
+    "label": "Пред. период: прибыль"
+   },
+   {
+    "k": "margin_365",
+    "label": "365 дней: прибыль"
+   },
+   {
+    "k": "dyn_margin_prev",
+    "label": "Пред. период: динамика прибыли, %"
+   },
+   {
+    "k": "dyn_margin_365",
+    "label": "365 дней: динамика прибыли, %"
    },
    {
     "k": "margin_per_one",
@@ -5074,70 +5392,6 @@
    {
     "k": "margin_roi_pct",
     "label": "Рентаб. затрат, %"
-   },
-   {
-    "k": "sells_prev",
-    "label": "Пред. период: продано, шт"
-   },
-   {
-    "k": "dyn_sells_prev",
-    "label": "Пред. период: динамика продаж, %"
-   },
-   {
-    "k": "revenue_prev",
-    "label": "Пред. период: выручка"
-   },
-   {
-    "k": "dyn_revenue_prev",
-    "label": "Пред. период: динамика выручки, %"
-   },
-   {
-    "k": "income_prev",
-    "label": "Пред. период: к перечислению"
-   },
-   {
-    "k": "dyn_income_prev",
-    "label": "Пред. период: динамика к перечислению, %"
-   },
-   {
-    "k": "margin_prev",
-    "label": "Пред. период: прибыль"
-   },
-   {
-    "k": "dyn_margin_prev",
-    "label": "Пред. период: динамика прибыли, %"
-   },
-   {
-    "k": "sells_365",
-    "label": "365 дней: продано, шт"
-   },
-   {
-    "k": "dyn_sells_365",
-    "label": "365 дней: динамика продаж, %"
-   },
-   {
-    "k": "revenue_365",
-    "label": "365 дней: выручка"
-   },
-   {
-    "k": "dyn_revenue_365",
-    "label": "365 дней: динамика выручки, %"
-   },
-   {
-    "k": "income_365",
-    "label": "365 дней: к перечислению"
-   },
-   {
-    "k": "dyn_income_365",
-    "label": "365 дней: динамика к перечислению, %"
-   },
-   {
-    "k": "margin_365",
-    "label": "365 дней: прибыль"
-   },
-   {
-    "k": "dyn_margin_365",
-    "label": "365 дней: динамика прибыли, %"
    }
   ],
   "export_margin_ozon_detail": [
@@ -5222,15 +5476,15 @@
     "label": "Прибыль на ед."
    },
    {
-     "k": "margin_pct",
-     "label": "Прибыль, %"
-    },
-    {
-     "k": "margin_roi_pct",
-     "label": "Рентаб. затрат, %"
-    },
-    {
-     "k": "amount",
+    "k": "margin_pct",
+    "label": "Прибыль, %"
+   },
+   {
+    "k": "margin_roi_pct",
+    "label": "Рентаб. затрат, %"
+   },
+   {
+    "k": "amount",
     "label": "Сумма продажи"
    },
    {
@@ -5359,38 +5613,38 @@
     "k": "replenishable",
     "label": "Докупаемый"
    },
-    {
-     "k": "tags",
-     "label": "Маркетплейсы"
-    },
-    {
-     "k": "start_qty",
-     "label": "Начальный"
-    },
-    {
-     "k": "received",
-     "label": "Приход"
-    },
-    {
-     "k": "shipped",
-     "label": "Отгрузка"
-    },
-    {
-     "k": "own_stock",
-     "label": "Свой склад"
-    },
-    {
-     "k": "mp_stock",
-     "label": "Остаток МП"
-    },
-    {
-     "k": "stock_value",
-     "label": "Стоимость остатков"
-    },
-    {
-     "k": "recommended_price",
-     "label": "Рекомендуемая цена"
-    },
+   {
+    "k": "tags",
+    "label": "Маркетплейсы"
+   },
+   {
+    "k": "start_qty",
+    "label": "Начальный"
+   },
+   {
+    "k": "received",
+    "label": "Приход"
+   },
+   {
+    "k": "shipped",
+    "label": "Отгрузка"
+   },
+   {
+    "k": "own_stock",
+    "label": "Свой склад"
+   },
+   {
+    "k": "mp_stock",
+    "label": "Остаток МП"
+   },
+   {
+    "k": "stock_value",
+    "label": "Стоимость остатков"
+   },
+   {
+    "k": "recommended_price",
+    "label": "Рекомендуемая цена"
+   },
    {
     "k": "min_price",
     "label": "Мин. цена"
@@ -5449,22 +5703,22 @@
     "k": "main_delta_pct",
     "label": "Влияние главной, %"
    },
-    {
-     "k": "net_cost",
-     "label": "Себестоимость"
-    },
-    {
-     "k": "value",
-     "label": "Ценность"
-    },
-    {
-     "k": "supplier",
-     "label": "Поставщик"
-    },
-    {
-     "k": "action",
-     "label": "Решение"
-    },
+   {
+    "k": "net_cost",
+    "label": "Себестоимость"
+   },
+   {
+    "k": "value",
+    "label": "Ценность"
+   },
+   {
+    "k": "supplier",
+    "label": "Поставщик"
+   },
+   {
+    "k": "action",
+    "label": "Решение"
+   },
    {
     "k": "status",
     "label": "Статус"
@@ -5497,20 +5751,20 @@
     "k": "backlog",
     "label": "В корзине"
    },
-    {
-     "k": "stock",
-     "label": "Остаток"
-    },
-    {
-     "k": "in_way",
-     "label": "В пути"
-    },
-    {
-     "k": "stock_value",
-     "label": "Остаток, себест."
-    },
-    {
-     "k": "avg_price",
+   {
+    "k": "stock",
+    "label": "Остаток"
+   },
+   {
+    "k": "in_way",
+    "label": "В пути"
+   },
+   {
+    "k": "stock_value",
+    "label": "Остаток, себест."
+   },
+   {
+    "k": "avg_price",
     "label": "Ср. цена факт, руб"
    },
    {
@@ -5541,66 +5795,66 @@
     "k": "replenishable",
     "label": "Докупаемый"
    },
-{
-     "k": "feedback_rating",
-     "label": "Рейтинг по отзывам"
-    },
-    {
-     "k": "buyouts",
-     "label": "Выкупы, шт"
-    },
+   {
+    "k": "feedback_rating",
+    "label": "Рейтинг по отзывам"
+   },
+   {
+    "k": "buyouts",
+    "label": "Выкупы, шт"
+   },
    {
     "k": "conv_buyout_percent",
     "label": "Конв. выкупа, %"
    },
-    {
-      "k": "views",
-      "label": "Просмотры"
-     },
-     {
-      "k": "adds",
-      "label": "Добавления в корзину"
-     },
-     {
-      "k": "orders",
-      "label": "Заказы"
-     },
-     {
-      "k": "cancelled",
-      "label": "Отмены"
-     },
-     {
-      "k": "days_in_sale",
-      "label": "В продаже, дн."
-     },
-     {
-      "k": "orders_net",
-      "label": "Заказов без отмен"
-     },
-     {
-      "k": "inflight",
-      "label": "Ждут выкупа"
-     },
-     {
-      "k": "conv_to_cart_percent",
-      "label": "Просмотр→Корзина, %"
-     },
-     {
-      "k": "conv_cart_to_order_percent",
-      "label": "Корзина→Заказ, %"
-     },
-     {
-      "k": "avg_orders_per_day",
-      "label": "Заказов в день"
-     },
-    {
-      "k": "cancel_sum",
-      "label": "Отмены, руб"
-     },
-    {
-     "k": "add_to_wishlist",
-     "label": "В избранное"
-    },
+   {
+    "k": "views",
+    "label": "Просмотры"
+   },
+   {
+    "k": "adds",
+    "label": "Добавления в корзину"
+   },
+   {
+    "k": "orders",
+    "label": "Заказы"
+   },
+   {
+    "k": "cancelled",
+    "label": "Отмены"
+   },
+   {
+    "k": "days_in_sale",
+    "label": "В продаже, дн."
+   },
+   {
+    "k": "orders_net",
+    "label": "Заказов без отмен"
+   },
+   {
+    "k": "inflight",
+    "label": "Ждут выкупа"
+   },
+   {
+    "k": "conv_to_cart_percent",
+    "label": "Просмотр→Корзина, %"
+   },
+   {
+    "k": "conv_cart_to_order_percent",
+    "label": "Корзина→Заказ, %"
+   },
+   {
+    "k": "avg_orders_per_day",
+    "label": "Заказов в день"
+   },
+   {
+    "k": "cancel_sum",
+    "label": "Отмены, руб"
+   },
+   {
+    "k": "add_to_wishlist",
+    "label": "В избранное"
+   },
    {
     "k": "stock_wb",
     "label": "Остаток WB"
@@ -5685,54 +5939,54 @@
     "k": "promo_push_applied",
     "label": "Разгружен"
    },
-    {
-     "k": "promo_delta_discount",
-     "label": "Вклад разгрузки в скидку, п.п."
-    },
-    {
-     "k": "promo_score",
-     "label": "Оценка жертвенности"
-    },
-    {
-     "k": "promo_score_confidence",
-     "label": "Полнота оценки"
-    },
-    {
-     "k": "promo_plan_pct",
-     "label": "WB просит скидку, %"
-    },
-    {
-     "k": "promo_cap_applied",
-     "label": "Ограничено акцией"
-    },
-    {
-     "k": "promo_limit_count",
-     "label": "Акций по порогам, шт"
-    },
-    {
-     "k": "promo_limit_keep",
-     "label": "Сохраняется акций, шт"
-    },
-    {
-     "k": "promo_limit_total",
-     "label": "Порогов загружено, шт"
-    },
-    {
-     "k": "promo_limit_price",
-     "label": "Порог акции, руб"
-    },
-    {
-     "k": "promo_limit_applied",
-     "label": "Цена из-за акции"
-    },
-    {
-     "k": "promo_limit_age_days",
-     "label": "Порогам, дн"
-    },
-    {
-     "k": "promo_limit_source",
-     "label": "Источник порогов"
-    },
+   {
+    "k": "promo_delta_discount",
+    "label": "Вклад разгрузки в скидку, п.п."
+   },
+   {
+    "k": "promo_score",
+    "label": "Оценка жертвенности"
+   },
+   {
+    "k": "promo_score_confidence",
+    "label": "Полнота оценки"
+   },
+   {
+    "k": "promo_plan_pct",
+    "label": "WB просит скидку, %"
+   },
+   {
+    "k": "promo_cap_applied",
+    "label": "Ограничено акцией"
+   },
+   {
+    "k": "promo_limit_count",
+    "label": "Акций по порогам, шт"
+   },
+   {
+    "k": "promo_limit_keep",
+    "label": "Сохраняется акций, шт"
+   },
+   {
+    "k": "promo_limit_total",
+    "label": "Порогов загружено, шт"
+   },
+   {
+    "k": "promo_limit_price",
+    "label": "Порог акции, руб"
+   },
+   {
+    "k": "promo_limit_applied",
+    "label": "Цена из-за акции"
+   },
+   {
+    "k": "promo_limit_age_days",
+    "label": "Порогам, дн"
+   },
+   {
+    "k": "promo_limit_source",
+    "label": "Источник порогов"
+   },
    {
     "k": "last_sale_days_ago",
     "label": "Дней без продаж"
@@ -6935,164 +7189,164 @@
     "k": "margin_pct",
     "label": "Рент-сть, %"
    },
-    {
-     "k": "margin",
-     "label": "Прибыль"
-    },
-    {
-     "k": "margin_gross",
-     "label": "Маржа, до себестоимости"
-    }
+   {
+    "k": "margin",
+    "label": "Прибыль"
+   },
+   {
+    "k": "margin_gross",
+    "label": "Маржа, до себестоимости"
+   }
   ],
   "oz_pricing_export": [
-    {
-      "k": "article",
-      "label": "Артикул"
-    },
-    {
-      "k": "name",
-      "label": "Наименование"
-    },
-    {
-      "k": "offers_count",
-      "label": "Офферов"
-    },
-    {
-      "k": "nm_id",
-      "label": "Товар Ozon (ID)"
-    },
-    {
-      "k": "price",
-      "label": "Цена витрины, руб"
-    },
-    {
-      "k": "old_price",
-      "label": "Цена до скидки, руб"
-    },
-    {
-      "k": "price_min",
-      "label": "Мин. цена размера, руб"
-    },
-    {
-      "k": "price_max",
-      "label": "Макс. цена размера, руб"
-    },
-    {
-      "k": "price_spread_pct",
-      "label": "Разброс цен размеров, %"
-    },
-    {
-      "k": "ozon_discount_pct",
-      "label": "Скидка Ozon, %"
-    },
-    {
-      "k": "target_price",
-      "label": "Целевая цена, руб"
-    },
-    {
-      "k": "delta_price",
-      "label": "Δ цены, руб"
-    },
-    {
-      "k": "delta_pct",
-      "label": "Δ цены, %"
-    },
-    {
-      "k": "net_cost",
-      "label": "Себестоимость"
-    },
-    {
-      "k": "floor_price",
-      "label": "Пол (break-even), руб"
-    },
-    {
-      "k": "floor_source",
-      "label": "Источник пола"
-    },
-    {
-      "k": "margin_pct",
-      "label": "Маржа факт, %"
-    },
-    {
-      "k": "margin_pct_at_target",
-      "label": "Маржа при цели, %"
-    },
-    {
-      "k": "annual_yield_pct",
-      "label": "Доходн./год, %"
-    },
-    {
-      "k": "stock",
-      "label": "Остаток"
-    },
-    {
-      "k": "in_way",
-      "label": "В пути"
-    },
-    {
-      "k": "velocity",
-      "label": "v, шт/дн"
-    },
-    {
-      "k": "v_proj",
-      "label": "v прогноз, шт/дн"
-    },
-    {
-      "k": "trend",
-      "label": "Тренд"
-    },
-    {
-      "k": "doc",
-      "label": "DOC, дн"
-    },
-    {
-      "k": "stock_value",
-      "label": "Остаток, себест."
-    },
-    {
-      "k": "commission_per_one",
-      "label": "Комиссия/шт, руб"
-    },
-    {
-      "k": "services_per_one",
-      "label": "Услуги/шт, руб"
-    },
-    {
-      "k": "storage_per_one",
-      "label": "Хранение/шт, руб"
-    },
-    {
-      "k": "return_rate",
-      "label": "Возвраты, %"
-    },
-    {
-      "k": "last_sale_days_ago",
-      "label": "Дней без продаж"
-    },
-    {
-      "k": "replenishable",
-      "label": "Докупаемый"
-    },
-    {
-      "k": "action",
-      "label": "Решение"
-    },
-    {
-      "k": "status",
-      "label": "Статус"
-    },
-    {
-      "k": "reason",
-      "label": "Причина"
-    },
-    {
-      "k": "influenced_by_main",
-      "label": "Влияние главной"
-    },
-    {
-      "k": "main_delta_pct",
-      "label": "Влияние главной, %"
-    }
+   {
+    "k": "article",
+    "label": "Артикул"
+   },
+   {
+    "k": "name",
+    "label": "Наименование"
+   },
+   {
+    "k": "offers_count",
+    "label": "Офферов"
+   },
+   {
+    "k": "nm_id",
+    "label": "Товар Ozon (ID)"
+   },
+   {
+    "k": "price",
+    "label": "Цена витрины, руб"
+   },
+   {
+    "k": "old_price",
+    "label": "Цена до скидки, руб"
+   },
+   {
+    "k": "price_min",
+    "label": "Мин. цена размера, руб"
+   },
+   {
+    "k": "price_max",
+    "label": "Макс. цена размера, руб"
+   },
+   {
+    "k": "price_spread_pct",
+    "label": "Разброс цен размеров, %"
+   },
+   {
+    "k": "ozon_discount_pct",
+    "label": "Скидка Ozon, %"
+   },
+   {
+    "k": "target_price",
+    "label": "Целевая цена, руб"
+   },
+   {
+    "k": "delta_price",
+    "label": "Δ цены, руб"
+   },
+   {
+    "k": "delta_pct",
+    "label": "Δ цены, %"
+   },
+   {
+    "k": "net_cost",
+    "label": "Себестоимость"
+   },
+   {
+    "k": "floor_price",
+    "label": "Пол (break-even), руб"
+   },
+   {
+    "k": "floor_source",
+    "label": "Источник пола"
+   },
+   {
+    "k": "margin_pct",
+    "label": "Маржа факт, %"
+   },
+   {
+    "k": "margin_pct_at_target",
+    "label": "Маржа при цели, %"
+   },
+   {
+    "k": "annual_yield_pct",
+    "label": "Доходн./год, %"
+   },
+   {
+    "k": "stock",
+    "label": "Остаток"
+   },
+   {
+    "k": "in_way",
+    "label": "В пути"
+   },
+   {
+    "k": "velocity",
+    "label": "v, шт/дн"
+   },
+   {
+    "k": "v_proj",
+    "label": "v прогноз, шт/дн"
+   },
+   {
+    "k": "trend",
+    "label": "Тренд"
+   },
+   {
+    "k": "doc",
+    "label": "DOC, дн"
+   },
+   {
+    "k": "stock_value",
+    "label": "Остаток, себест."
+   },
+   {
+    "k": "commission_per_one",
+    "label": "Комиссия/шт, руб"
+   },
+   {
+    "k": "services_per_one",
+    "label": "Услуги/шт, руб"
+   },
+   {
+    "k": "storage_per_one",
+    "label": "Хранение/шт, руб"
+   },
+   {
+    "k": "return_rate",
+    "label": "Возвраты, %"
+   },
+   {
+    "k": "last_sale_days_ago",
+    "label": "Дней без продаж"
+   },
+   {
+    "k": "replenishable",
+    "label": "Докупаемый"
+   },
+   {
+    "k": "action",
+    "label": "Решение"
+   },
+   {
+    "k": "status",
+    "label": "Статус"
+   },
+   {
+    "k": "reason",
+    "label": "Причина"
+   },
+   {
+    "k": "influenced_by_main",
+    "label": "Влияние главной"
+   },
+   {
+    "k": "main_delta_pct",
+    "label": "Влияние главной, %"
+   }
   ]
  }
 }

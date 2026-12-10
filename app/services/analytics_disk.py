@@ -133,56 +133,157 @@ def _dyn_pct(cur: float, base) -> Optional[float]:
     return round((cur - base) / abs(base) * 100, 2)
 
 
-def _groups_df(db: Session, date_from, date_to) -> pd.DataFrame:
-    """Показатели групп товаров (group_by=prefix) как в «Обзоре» + динамика.
+# Main economic indicators to compare across periods in analytics exports (T-107).
+_DETAIL_CMP_METRICS = (
+    "sells", "returns_qty", "revenue", "commission", "logistics",
+    "storage", "services", "income", "payout_total", "margin_gross",
+    "net_cost", "margin", "margin_per_one", "margin_pct", "margin_roi_pct",
+)
+_FUNNEL_CMP_METRICS = (
+    "views", "opens", "adds", "orders", "cancelled", "buyouts",
+    "revenue", "avg_price", "margin", "margin_pct",
+)
 
-    К текущим метрикам добавляются значения предыдущего аналогичного периода и
-    365 дней непосредственно перед текущим окном, а также динамика в % по
-    продажам/выручке/к перечислению/прибыли.
+
+def _prev_windows(date_from, date_to):
+    """Two comparison windows: previous same-length period and previous 365 days."""
+    days = (date_to - date_from).days + 1
+    prev = (date_from - timedelta(days=days), date_from - timedelta(days=1))
+    y365 = (date_from - timedelta(days=365), date_from - timedelta(days=1))
+    return prev, y365
+
+
+def _enrich_with_periods(df: pd.DataFrame, prev_df: pd.DataFrame,
+                         y365_df: pd.DataFrame, metrics) -> pd.DataFrame:
+    """Add per-metric values from two comparison windows next to each metric.
+
+    Columns are inserted right after the metric:
+    <metric>, <metric>_prev, <metric>_365 (T-107).
+    """
+    cur = df.copy()
+    if cur.empty:
+        for m in metrics:
+            if m not in cur.columns:
+                cur[m] = pd.Series(dtype=object)
+            cur["%s_prev" % m] = pd.Series(dtype=object)
+            cur["%s_365" % m] = pd.Series(dtype=object)
+        return cur
+
+    def _map(frame: pd.DataFrame, metric: str):
+        if frame is None or frame.empty or "article" not in frame.columns:
+            return pd.Series([None] * len(cur), index=cur.index, dtype=object)
+        if metric not in frame.columns:
+            return pd.Series([None] * len(cur), index=cur.index, dtype=object)
+        m = pd.Series(frame[metric].values,
+                      index=frame["article"].astype(str).str.strip().str.upper())
+        keys = cur["article"].astype(str).str.strip().str.upper()
+        vals = keys.map(m.to_dict())
+        return vals.astype(object).where(vals.notna(), None)
+
+    cols = list(cur.columns)
+    for metric in reversed(list(metrics)):
+        if metric not in cols:
+            continue
+        pos = cols.index(metric) + 1
+        prev_col = "%s_prev" % metric
+        y_col = "%s_365" % metric
+        cur[prev_col] = _map(prev_df, metric)
+        cur[y_col] = _map(y365_df, metric)
+        for c in (y_col, prev_col):
+            if c in cols:
+                cols.remove(c)
+        cols[pos:pos] = [prev_col, y_col]
+    cur = cur.reindex(columns=[c for c in cols if c in cur.columns])
+    return cur
+
+
+def _groups_df(db: Session, date_from, date_to) -> pd.DataFrame:
+    """Group summary (group_by=prefix) for analytics export + dynamics.
+
+    Adds previous same-length period and previous 365 days values for main
+    metrics, plus dynamics %. _prev/_365 columns are placed right after the
+    metric column (T-107).
     """
     current_rows = dashboard_service.grouped_margin(
         db, date_from, date_to, marketplace="wb", limit=None).get("rows") or []
     if not current_rows:
         return pd.DataFrame()
-    days = (date_to - date_from).days + 1
-    prev_from, prev_to = date_from - timedelta(days=days), date_from - timedelta(days=1)
-    old_from, old_to = date_from - timedelta(days=365), date_from - timedelta(days=1)
+    (prev_from, prev_to), (old_from, old_to) = _prev_windows(date_from, date_to)
     prev = _group_map(db, prev_from, prev_to)
     old = _group_map(db, old_from, old_to)
     out = []
     for src in current_rows:
         prefix = str(src.get("prefix") or "")
-        row = dict(src)
-        p = prev.get(prefix)
-        o = old.get(prefix)
+        row = {}
+        for k, v in src.items():
+            row[k] = v
+            if k in _GROUP_METRICS:
+                cur = float(src.get(k) or 0)
+                p = prev.get(prefix)
+                o = old.get(prefix)
+                pv = float(p.get(k) or 0) if p is not None else None
+                ov = float(o.get(k) or 0) if o is not None else None
+                row["%s_prev" % k] = pv
+                row["dyn_%s_prev" % k] = _dyn_pct(cur, pv)
+                row["%s_365" % k] = ov
+                row["dyn_%s_365" % k] = _dyn_pct(cur, ov)
         for m in _GROUP_METRICS:
-            cur = float(src.get(m) or 0)
-            pv = float(p.get(m) or 0) if p is not None else None
-            ov = float(o.get(m) or 0) if o is not None else None
-            row["%s_prev" % m] = pv
-            row["dyn_%s_prev" % m] = _dyn_pct(cur, pv)
-            row["%s_365" % m] = ov
-            row["dyn_%s_365" % m] = _dyn_pct(cur, ov)
+            if m not in src:
+                cur = 0.0
+                p = prev.get(prefix)
+                o = old.get(prefix)
+                pv = float(p.get(m) or 0) if p is not None else None
+                ov = float(o.get(m) or 0) if o is not None else None
+                row["%s_prev" % m] = pv
+                row["dyn_%s_prev" % m] = _dyn_pct(cur, pv)
+                row["%s_365" % m] = ov
+                row["dyn_%s_365" % m] = _dyn_pct(cur, ov)
         out.append(row)
     return pd.DataFrame(out)
+
 
 
 #: Отчёты по маркетплейсу: (имя файла, лист, cols-ключ, функция датафрейма).
 #: Имена файлов стабильны — повторный запуск перезаписывает прежние, а старая
 #: версия уходит в ARCHIVE.
+def _detail_df(db: Session, date_from, date_to) -> pd.DataFrame:
+    """margin_detail.xlsx with prev-period and prev-365 values (T-107)."""
+    (p_from, p_to), (y_from, y_to) = _prev_windows(date_from, date_to)
+    cur = margin_service.margin_detail_dataframe(
+        db, date_from=date_from, date_to=date_to,
+        default_net_cost=settings.default_net_cost, include_universe=True)
+    prev = margin_service.margin_detail_dataframe(
+        db, date_from=p_from, date_to=p_to,
+        default_net_cost=settings.default_net_cost, include_universe=False)
+    y365 = margin_service.margin_detail_dataframe(
+        db, date_from=y_from, date_to=y_to,
+        default_net_cost=settings.default_net_cost, include_universe=False)
+    return _enrich_with_periods(cur, prev, y365, _DETAIL_CMP_METRICS)
+
+
+def _funnel_df(db: Session, date_from, date_to) -> pd.DataFrame:
+    """margin_funnel.xlsx with prev-period and prev-365 values (T-107)."""
+    (p_from, p_to), (y_from, y_to) = _prev_windows(date_from, date_to)
+    cur = margin_service.funnel_dataframe(
+        db, date_from=date_from, date_to=date_to, include_universe=True)
+    prev = margin_service.funnel_dataframe(
+        db, date_from=p_from, date_to=p_to, include_universe=False,
+        strict_window=False)
+    y365 = margin_service.funnel_dataframe(
+        db, date_from=y_from, date_to=y_to, include_universe=False,
+        strict_window=False)
+    return _enrich_with_periods(cur, prev, y365, _FUNNEL_CMP_METRICS)
+
+
 WB_REPORTS = (
-    ("margin_funnel.xlsx", "Воронка", "export_margin_funnel",
-     lambda db, f, t: margin_service.funnel_dataframe(
-         db, date_from=f, date_to=t, include_universe=True)),
-    ("margin_detail.xlsx", "Маржа", "export_margin_detail",
-     lambda db, f, t: margin_service.margin_detail_dataframe(
-         db, date_from=f, date_to=t, default_net_cost=settings.default_net_cost,
-         include_universe=True)),
+    ("margin_funnel.xlsx", "Воронка", "export_margin_funnel", _funnel_df),
+    ("margin_detail.xlsx", "Детали", "export_margin_detail", _detail_df),
     ("margin_stocks.xlsx", "Остатки", "export_wb_stock", _stocks_df),
     ("margin_storage.xlsx", "Хранение", "export_wb_storage", _storage_df),
     ("margin_cards.xlsx", "Карточки", "export_wb_cards", _cards_df),
     ("margin_groups.xlsx", "Группы", "export_margin_groups", _groups_df),
 )
+
 OZON_REPORTS = (
     ("margin_ozon_detail.xlsx", "Маржа", "export_margin_ozon_detail",
      lambda db, f, t: margin_service.ozon_margin_detail_dataframe(
