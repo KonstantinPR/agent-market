@@ -234,7 +234,42 @@ def test_grouped_margin_unknown_group_falls_back_to_prefix(db):
     _group_fixture(db)
     res = grouped_margin(db, TODAY, TODAY, "wb", group_by="nonsense")
     assert res["group_by"] == "prefix"
+    assert res["compare_meta"] is None
     assert {r["prefix"] for r in res["rows"]} == {"TIE", "J", "остальные"}
+
+
+def test_grouped_margin_compare_prev_values(db):
+    """T-105: прошлый период рядом с текущим — cmp1_* + compare_meta."""
+    _group_fixture(db)
+    prev_day = TODAY - timedelta(days=10)
+    db.add(_wb_row("p1", "TIE-1", prev_day, qty=1, amount=500.0, income=450.0))
+    db.add(_wb_row("p2", "JBG-1", prev_day, qty=2, amount=3000.0, income=2000.0))
+    db.commit()
+
+    res = grouped_margin(db, TODAY, TODAY, "wb", group_by="prefix",
+                         prev=(prev_day, prev_day))
+    rows = {r["prefix"]: r for r in res["rows"]}
+    assert rows["TIE"]["cmp1_sells"] == 1
+    assert rows["TIE"]["cmp1_revenue"] == 500.0
+    assert rows["J"]["cmp1_sells"] == 2
+    assert rows["J"]["cmp1_revenue"] == 3000.0
+    # группы, которой в прошлом окне не было, — None (вторая строка «—»)
+    assert rows["остальные"]["cmp1_sells"] is None
+
+    meta = res["compare_meta"]
+    cols = {c["k"]: c for c in meta["columns"]}
+    assert {"cmp1_sells", "cmp1_revenue", "cmp1_margin",
+            "cmp1_margin_pct"} <= set(cols)
+    assert cols["cmp1_revenue"]["kind"] == "money"
+    assert cols["cmp1_sells"]["totals"] == "sum"
+    assert cols["cmp1_margin_pct"]["totals"] == "avg"
+    assert meta["periods"][0]["date_from"] == str(prev_day)
+    assert cols["cmp1_revenue"]["period_label"] == f"{prev_day}…{prev_day}"
+
+    # без prev — прежний формат ответа (колонок сравнения нет)
+    plain = grouped_margin(db, TODAY, TODAY, "wb", group_by="prefix")
+    assert plain["compare_meta"] is None
+    assert "cmp1_sells" not in plain["rows"][0]
 
 
 # ------------------------------------------------------------------ дельты цены

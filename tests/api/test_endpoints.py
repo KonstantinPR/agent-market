@@ -1618,6 +1618,18 @@ def test_dashboard_blocks_full(api_client, db):
     assert pref["остальные"] == pytest.approx(-250.0 + 550.0)
     assert pref["SH"] == pytest.approx(-100.0)
 
+    # T-105: у групп есть значения прошлого окна (05…12) для второй строки.
+    cmp_meta = body["prefixes"]["compare_meta"]
+    assert cmp_meta is not None
+    assert cmp_meta["periods"][0]["date_from"] == "2026-09-05"
+    assert cmp_meta["periods"][0]["date_to"] == "2026-09-12"
+    assert "cmp1_margin" in {c["k"] for c in cmp_meta["columns"]}
+    prow = {p["prefix"]: p for p in body["prefixes"]["rows"]}
+    assert prow["J"]["cmp1_revenue"] == pytest.approx(500.0)
+    assert prow["J"]["cmp1_sells"] == 1
+    assert prow["остальные"]["cmp1_revenue"] == pytest.approx(600.0 + 800.0)
+    assert prow["TIE"]["cmp1_sells"] is None       # в прошлом окне галстуков не было
+
     up = {pp["article"]: pp for pp in body["price"]["up"]["rows"]}
     assert up["JBG-1"]["delta_pct"] == 100.0
     assert round(up["OZ-1"]["delta_pct"], 2) == 25.0

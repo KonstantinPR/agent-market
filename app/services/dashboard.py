@@ -310,19 +310,27 @@ def top_products(db, date_from, date_to, marketplace=None, limit=None, offset=0,
     }
 
 
-def grouped_margin(db, date_from, date_to, marketplace=None, limit=None, offset=0,
-                   group_by="prefix") -> dict:
-    """Рентабельность по группам товаров (limit=None — весь список).
+# Показатели групп, которые можно сравнить с прошлым периодом (T-105):
+# key -> (подпись, тип значения, вид итога). Тип/итог — как в compare_meta
+# «Детализации Продаж WB» (margin.MARGIN_CMP_FIELDS), чтобы фронтенд рисовал
+# вторую строку ячейки тем же кодом (cmpInlineHtml).
+DASH_CMP_FIELDS = {
+    "articles": ("Товаров", "int", "sum"),
+    "sells": ("Продано, шт", "int", "sum"),
+    "revenue": ("Выручка", "money", "sum"),
+    "income": ("Доход", "money", "sum"),
+    "margin": ("Прибыль", "money", "sum"),
+    "margin_per_one": ("Прибыль/шт", "money", "avg"),
+    "margin_pct": ("Рентаб. продаж, %", "pct", "avg"),
+    "margin_roi_pct": ("Рентаб. затрат, %", "pct", "avg"),
+}
 
-    group_by: prefix | marketplace | supplier | price | margin | abc.
-    Строка группы всегда отдаётся в ключе `prefix` (совместимость с таблицей
-    и Excel-выгрузкой), рядом лежит `sample` — примеры артикулов группы.
-    """
-    if group_by not in GROUPINGS:
-        group_by = "prefix"
-    detail = combined_detail(db, date_from, date_to, marketplace)
-    if detail.empty:
-        return {"rows": [], "count": 0, "group_by": group_by}
+
+def _group_frame(detail: pd.DataFrame, db, group_by: str,
+                 xyz_map: Optional[dict] = None) -> pd.DataFrame:
+    """Свод по группам за одно окно (общий код текущего и прошлого периодов)."""
+    if detail is None or detail.empty:
+        return pd.DataFrame()
 
     if group_by == "marketplace":
         rows = []
@@ -339,42 +347,119 @@ def grouped_margin(db, date_from, date_to, marketplace=None, limit=None, offset=
         cols = ["prefix", "sample", "articles", "sells", "returns_qty",
                 "revenue", "income", "margin_gross", "margin",
                 "margin_per_one", "margin_pct", "margin_roi_pct"]
-        g = g.loc[:, [c for c in cols if c in g.columns]]
-    else:
-        cur = _by_article(detail).copy()
-        xyz_map = None
-        if group_by == "xyz":
-            xyz_map = _xyz_map(db, date_from, date_to)
-        cur["prefix"] = _article_groups(cur, db, group_by, xyz_map)
-        samples = (cur.sort_values("revenue", ascending=False)
-                   .groupby("prefix")["article"]
-                   .apply(lambda s: ", ".join(s.head(5).astype(str))))
-        g = cur.groupby("prefix", as_index=False).agg(
-            articles=("article", "count"),
-            sells=("sells", "sum"),
-            returns_qty=("returns_qty", "sum"),
-            revenue=("revenue", "sum"),
-            income=("income", "sum"),
-            margin_gross=("margin_gross", "sum"),
-            margin=("margin", "sum"),
-        )
-        g["sample"] = g["prefix"].map(samples)
-        g["margin_per_one"] = g.apply(
-            lambda r: round(r["margin"] / r["sells"], 2) if r["sells"] else 0.0,
-            axis=1)
-        g["margin_pct"] = g.apply(
-            lambda r: round(r["margin"] / r["revenue"] * 100, 2)
-            if r["revenue"] else 0.0, axis=1)
-        g["margin_roi_pct"] = g.apply(
-            lambda r: round(r["margin"] / (r["revenue"] - r["margin"]) * 100, 2)
-            if (r["revenue"] - r["margin"]) > 0 else 0.0, axis=1)
-        g = g.sort_values("margin", ascending=False).reset_index(drop=True)
+        return g.loc[:, [c for c in cols if c in g.columns]]
+
+    cur = _by_article(detail).copy()
+    cur["prefix"] = _article_groups(cur, db, group_by, xyz_map)
+    samples = (cur.sort_values("revenue", ascending=False)
+               .groupby("prefix")["article"]
+               .apply(lambda s: ", ".join(s.head(5).astype(str))))
+    g = cur.groupby("prefix", as_index=False).agg(
+        articles=("article", "count"),
+        sells=("sells", "sum"),
+        returns_qty=("returns_qty", "sum"),
+        revenue=("revenue", "sum"),
+        income=("income", "sum"),
+        margin_gross=("margin_gross", "sum"),
+        margin=("margin", "sum"),
+    )
+    g["sample"] = g["prefix"].map(samples)
+    g["margin_per_one"] = g.apply(
+        lambda r: round(r["margin"] / r["sells"], 2) if r["sells"] else 0.0,
+        axis=1)
+    g["margin_pct"] = g.apply(
+        lambda r: round(r["margin"] / r["revenue"] * 100, 2)
+        if r["revenue"] else 0.0, axis=1)
+    g["margin_roi_pct"] = g.apply(
+        lambda r: round(r["margin"] / (r["revenue"] - r["margin"]) * 100, 2)
+        if (r["revenue"] - r["margin"]) > 0 else 0.0, axis=1)
+    return g.sort_values("margin", ascending=False).reset_index(drop=True)
+
+
+def _num_or_none(value):
+    """numpy/NaN → питоновское число или None (JSON-безопасно)."""
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    if hasattr(value, "item"):
+        value = value.item()
+    return value
+
+
+def grouped_margin(db, date_from, date_to, marketplace=None, limit=None, offset=0,
+                   group_by="prefix", prev=None, cmp_fields=None) -> dict:
+    """Рентабельность по группам товаров (limit=None — весь список).
+
+    group_by: prefix | marketplace | supplier | price | margin | abc | xyz.
+    Строка группы всегда отдаётся в ключе `prefix` (совместимость с таблицей
+    и Excel-выгрузкой), рядом лежит `sample` — примеры артикулов группы.
+
+    prev — (date_from, date_to) прошлого окна: в строки добавляются колонки
+    ``cmp1_<поле>`` (``DASH_CMP_FIELDS``) со значениями группы за прошлый
+    период, а в ``compare_meta`` — метаданные для второй строки ячейки (T-105).
+    Группировка прошлого окна считается тем же признаком по его собственным
+    данным: дельта показывает, как жила эта же группа раньше.
+    """
+    if group_by not in GROUPINGS:
+        group_by = "prefix"
+    detail = combined_detail(db, date_from, date_to, marketplace)
+    g = _group_frame(
+        detail, db, group_by,
+        _xyz_map(db, date_from, date_to) if group_by == "xyz" else None)
+    if g.empty:
+        return {"rows": [], "count": 0, "group_by": group_by,
+                "compare_meta": None}
+
+    cmp_meta = None
+    if prev is not None and prev[0] is not None and prev[1] is not None:
+        fields = [f for f in (cmp_fields or DASH_CMP_FIELDS)
+                  if f in DASH_CMP_FIELDS]
+        prev_detail = combined_detail(db, prev[0], prev[1], marketplace)
+        prev_g = _group_frame(
+            prev_detail, db, group_by,
+            _xyz_map(db, prev[0], prev[1]) if group_by == "xyz" else None)
+        by_prefix = {}
+        if not prev_g.empty:
+            for rec in prev_g.to_dict("records"):
+                by_prefix[str(rec.get("prefix"))] = rec
+        for field in fields:
+            key = "cmp1_" + field
+            vals = []
+            for label in g["prefix"].tolist():
+                src = by_prefix.get(str(label)) or {}
+                vals.append(_num_or_none(src.get(field)))
+            g[key] = pd.Series(vals, index=g.index, dtype=object)
+        period_label = "%s…%s" % (prev[0], prev[1])
+        cmp_meta = {
+            "periods": [{
+                "key": "cmp1", "mode": "prev",
+                "label": "Предыдущий период", "short": period_label,
+                "date_from": str(prev[0]), "date_to": str(prev[1]),
+            }],
+            "fields": [
+                {"key": f, "label": DASH_CMP_FIELDS[f][0],
+                 "kind": DASH_CMP_FIELDS[f][1]} for f in fields
+            ],
+            "columns": [{
+                "k": "cmp1_" + f,
+                "label": "%s · пред. период" % DASH_CMP_FIELDS[f][0],
+                "kind": DASH_CMP_FIELDS[f][1],
+                "totals": DASH_CMP_FIELDS[f][2],
+                "period": "cmp1", "period_label": period_label,
+                "available": not prev_g.empty,
+            } for f in fields],
+        }
 
     rows = g.iloc[offset:(None if limit is None else offset + limit)]
     return {
         "rows": rows.to_dict("records"),
         "count": int(len(g)),
         "group_by": group_by,
+        "compare_meta": cmp_meta,
     }
 
 

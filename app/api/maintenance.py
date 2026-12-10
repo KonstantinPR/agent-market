@@ -166,7 +166,7 @@ def _dashboard_payload(db, from_, to_, mp_param, prev, top, owner="",
         },
         "price": dashboard_service.price_delta(db, from_, to_, prev, mp_param, limit=top),
         "prefixes": dashboard_service.grouped_margin(
-            db, from_, to_, mp_param, limit=top, group_by=group_by),
+            db, from_, to_, mp_param, limit=top, group_by=group_by, prev=prev),
         "stocks": dashboard_service.stocks_summary(db, to_, mp_param, from_),
         "freshness": dashboard_service.freshness(db),
         "date_from": str(from_),
@@ -307,7 +307,12 @@ def _merge_dashboards(payloads, from_, to_, top, freshness):
         "prefixes": {"rows": _slice(prefixes, top), "count": len(prefixes),
                      "group_by": next(
                          (p["prefixes"].get("group_by") for p in payloads
-                          if p.get("prefixes")), "prefix")},
+                          if p.get("prefixes")), "prefix"),
+                     # T-105: метаданные второй строки ячейки (прошлый период).
+                     # Окно сравнения у всех связок одно, поэтому берём первые.
+                     "compare_meta": next(
+                         (p["prefixes"].get("compare_meta") for p in payloads
+                          if p.get("prefixes")), None)},
         "stocks": stocks,
         "freshness": freshness,
         "date_from": str(from_),

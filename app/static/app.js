@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "240";
+const UI_VERSION = "242";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -1761,7 +1761,7 @@ const dashHeaders = {
   ],
 };
 
-function dashTotals(rows) {
+function dashTotals(rows, meta) {
   if (!rows || !rows.length) return null;
   const sum = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
   const sells = sum("sells");
@@ -1780,12 +1780,48 @@ function dashTotals(rows) {
     margin_roi_pct: (revenue - margin) > 0 ? { avg: margin / (revenue - margin) * 100 } : null,
   };
   Object.keys(t).forEach((k) => { if (t[k] == null) delete t[k]; });
+  // T-105: прошлый период в «Итого» — суммы по строкам и те же средние, что
+  // и для текущего периода (прибыль/шт, ROS, ROI считаются из сумм строк).
+  const cols = (meta && meta.columns) || [];
+  if (cols.length) {
+    const cmpSum = (k) => rows.reduce((a, r) => a + (cmpInlineNum(r["cmp1_" + k]) || 0), 0);
+    for (const c of cols) {
+      if (c.k !== "cmp1_margin" && c.k !== "cmp1_revenue" && c.k !== "cmp1_sells") {
+        if (c.totals !== "avg") {
+          const v = rows.reduce((a, r) => {
+            const n = cmpInlineNum(r[c.k]);
+            return n == null ? a : a + n;
+          }, 0);
+          t[c.k] = v;
+        }
+      }
+    }
+    const pSells = cmpSum("sells");
+    const pRevenue = cmpSum("revenue");
+    const pMargin = cmpSum("margin");
+    const hasCol = (k) => cols.some((c) => c.k === k);
+    if (hasCol("cmp1_margin_per_one")) {
+      t.cmp1_margin_per_one = pSells ? { avg: pMargin / pSells } : null;
+    }
+    if (hasCol("cmp1_margin_pct")) {
+      t.cmp1_margin_pct = pRevenue ? { avg: pMargin / pRevenue * 100 } : null;
+    }
+    if (hasCol("cmp1_margin_roi_pct")) {
+      t.cmp1_margin_roi_pct = (pRevenue - pMargin) > 0
+        ? { avg: pMargin / (pRevenue - pMargin) * 100 } : null;
+    }
+    Object.keys(t).forEach((k) => { if (t[k] == null) delete t[k]; });
+  }
   return t;
 }
 
-function paintDashColviewTable(containerId, baseHeaders, rows, count, tab, showTotals) {
-  const headers = colViewHeaders(tab, baseHeaders);
-  const footers = showTotals === false ? null : dashTotals(rows);
+function paintDashColviewTable(containerId, baseHeaders, rows, count, tab, showTotals, cmpMeta) {
+  let headers = colViewHeaders(tab, baseHeaders);
+  // Метаданные сравнения есть только при включённом «Сравнить»: вторая
+  // строка ячейки (значение прошлого периода) и треугольник рисуются тем же
+  // кодом, что в «Детализации Продаж WB» (T-75/T-105).
+  if (cmpMeta) headers = cmpInlineHeaders(headers, cmpMeta);
+  const footers = showTotals === false ? null : dashTotals(rows, cmpMeta);
   pagedTable($("#" + containerId), headers, rows, footers, null, colViewPinKeys(tab));
   const cnt = $("#" + containerId + "Count");
   if (cnt) cnt.textContent = count ? "· " + fmt(count) : "";
@@ -2287,8 +2323,11 @@ function paintDashTable() {
   const cfg = dashTableCfg(dashTable);
   const src = dashTableSource(cfg.key);
   if (!src) return;
+  // T-105: у «Прибыльности по группам» при включённом сравнении периодов
+  // показываем значения прошлого периода второй строкой (как в детализации).
+  const cmpMeta = cfg.key === "groups" ? (src.compare_meta || null) : null;
   paintDashColviewTable("dashTable", dashHeaders[cfg.headers],
-    dashMarkOwned(src.rows), src.count, cfg.colview, cfg.totals);
+    dashMarkOwned(src.rows), src.count, cfg.colview, cfg.totals, cmpMeta);
   document.querySelectorAll("#dashTableTabs [data-dashtable]").forEach((b) => {
     const on = b.dataset.dashtable === cfg.key;
     b.classList.toggle("active", on);
