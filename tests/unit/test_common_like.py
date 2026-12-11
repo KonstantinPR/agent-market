@@ -2,7 +2,9 @@
 import re
 
 from app.services import common
-from app.services.common import like_col, like_match, like_re, like_to_regex, like_to_sql
+from app.services.common import (
+    like_col, like_groups, like_match, like_re, like_to_regex, like_to_sql,
+)
 
 
 class TestLikeToSql:
@@ -226,3 +228,118 @@ class TestNoOldHelpers:
         m = re.search(r"if \(_LIKE_RE_CACHE\.size > (\d+)\)", src)
         assert m, "кэш в app.js должен быть ограничен"
         assert int(m.group(1)) == 200
+
+
+class TestLikeGroups:
+    """T-111: разбор «И» (пробел) и «ИЛИ» (or/или) на условия."""
+
+    def test_user_example_splits_into_and_groups(self):
+        q = "^SK or ^SH * MUTON$ or H32 or N30$ or PERO"
+        assert like_groups(q) == [
+            ["^SK", "^SH"],
+            ["MUTON$", "H32", "N30$", "PERO"],
+        ]
+
+    def test_or_is_case_insensitive_and_cyrillic(self):
+        assert like_groups("^sk OR ^sh") == [["^sk", "^sh"]]
+        assert like_groups("^sk или ^sh") == [["^sk", "^sh"]]
+
+    def test_space_is_and(self):
+        assert like_groups("sk muton$") == [["sk"], ["muton$"]]
+
+    def test_explicit_and_words_are_skipped(self):
+        assert like_groups("sk AND muton$") == [["sk"], ["muton$"]]
+        assert like_groups("sk и muton$") == [["sk"], ["muton$"]]
+
+    def test_quotes_keep_phrase_together(self):
+        assert like_groups('"black white" or "red green"') == [
+            ["black white", "red green"]]
+
+    def test_empty_query(self):
+        assert like_groups("") == []
+        assert like_groups("   ") == []
+        assert like_groups(None) == []
+
+    def test_dangling_or_is_ignored(self):
+        assert like_groups("or ^SK") == [["^SK"]]
+        assert like_groups("^SK or") == [["^SK"]]
+
+
+class TestLikeMatchOrAnd:
+    QUERY = "^SK or ^SH * MUTON$ or H32 or N30$ or PERO"
+
+    def test_user_example_matches(self):
+        for art in ("SK004A-N30", "SK-KOROLEVA-H32MUTON-MILK", "SK035-MUTON"):
+            assert like_match(art, self.QUERY), art
+
+    def test_user_example_rejects(self):
+        for art in ("SK-IZABELLA2-N30-COLDWHITE", "SK-MONICA-N30-MINK-WHITE"):
+            assert not like_match(art, self.QUERY), art
+
+    def test_second_prefix_and_pero(self):
+        assert like_match("SH030-PERO-BLACK", self.QUERY)
+        assert not like_match("XX-PERO", self.QUERY)
+
+    def test_star_alternative_matches_anything(self):
+        assert like_match("abc", "abc or *")
+        assert like_match("что угодно", "abc or *")
+        # одиночная «*» как условие «И» ничего не добавляет, но «abc» остаётся
+        assert like_match("abc", "abc *")
+        assert not like_match("что угодно", "abc *")
+        assert like_match("что угодно", "abc or ^")
+
+    def test_case_insensitive(self):
+        assert like_match("sk004a-n30", self.QUERY.lower())
+
+    def test_space_means_and(self):
+        assert like_match("sk035-muton", "sk muton")
+        assert not like_match("sk035", "sk muton")
+
+    def test_quoted_phrase(self):
+        assert like_match("юбка шорты", '"юбка шорты"')
+        assert not like_match("юбка-шорты", '"юбка шорты"')
+
+    def test_single_pattern_still_works(self):
+        assert like_match("SK-MI-N30", "^S*N30$")
+        assert not like_match("SK-MI-N30-2", "^S*N30$")
+
+
+class TestLikeToRegexOrAnd:
+    def test_user_example_regex(self):
+        rx = re.compile(like_to_regex(TestLikeMatchOrAnd.QUERY), re.IGNORECASE)
+        assert rx.search("SK004A-N30")
+        assert rx.search("SK-KOROLEVA-H32MUTON-MILK")
+        assert not rx.search("SK-IZABELLA2-N30-COLDWHITE")
+
+    def test_groups_become_lookaheads(self):
+        src = like_to_regex("a or b")
+        assert src.startswith("(?=(?:")
+        assert like_to_regex("a b").count("(?=(?:") == 2
+
+    def test_single_alternative_unchanged(self):
+        assert like_to_regex("^S*N30$") == "\\As.*n30\\Z"
+        assert like_to_regex("") == ""
+
+
+class TestLikeColOrAnd:
+    def test_example_sql_has_or_and_and(self):
+        from sqlalchemy import column
+        expr = like_col(column("article"), "^SK or ^SH * MUTON$ or N30$")
+        sql = str(expr.compile(compile_kwargs={"literal_binds": True}))
+        assert " OR " in sql
+        assert " AND " in sql
+
+    def test_single_pattern_sql_is_plain_ilike(self):
+        from sqlalchemy import column
+        expr = like_col(column("article"), "100%")
+        sql = str(expr.compile(compile_kwargs={"literal_binds": True}))
+        assert " AND " not in sql and " OR " not in sql
+        assert "%100\\%%" in sql
+
+    def test_star_alternative_makes_group_always_true(self):
+        from sqlalchemy import column
+        expr = like_col(column("article"), "abc or *")
+        sql = str(expr.compile(compile_kwargs={"literal_binds": True}))
+        # альтернатива «*» покрывает всё: ограничения по «abc» не остаётся
+        assert "%abc%" not in sql
+        assert " OR " not in sql

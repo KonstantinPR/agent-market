@@ -1309,6 +1309,31 @@ const LIKE_CASES = [
   ["что угодно", "^", true],
   ["что угодно", "$", true],
   ["что угодно", "^$", true],
+  // T-111: «or»/«или» — альтернатива, пробел — «И».
+  // Пример из тикета: начинается на SK или SH И заканчивается на MUTON или
+  // N30 (или содержит H32/PERO).
+  ["SK004A-N30", "^SK or ^SH * MUTON$ or H32 or N30$ or PERO", true],
+  ["SK-KOROLEVA-H32MUTON-MILK", "^SK or ^SH * MUTON$ or H32 or N30$ or PERO", true],
+  ["SK035-MUTON", "^SK or ^SH * MUTON$ or H32 or N30$ or PERO", true],
+  ["SH030-PERO-BLACK", "^SK or ^SH * MUTON$ or H32 or N30$ or PERO", true],
+  ["SK-IZABELLA2-N30-COLDWHITE", "^SK or ^SH * MUTON$ or H32 or N30$ or PERO", false],
+  ["SK-MONICA-N30-MINK-WHITE", "^SK or ^SH * MUTON$ or H32 or N30$ or PERO", false],
+  ["XX-PERO", "^SK or ^SH * MUTON$ or H32 or N30$ or PERO", false],
+  ["sk004a-n30", "^sk OR ^sh * muton$ or h32 or n30$ or pero", true],
+  ["SH030-PERO", "^SK или ^SH * PERO", true],
+  // пробел между условиями = «И»
+  ["sk035-muton", "sk muton", true],
+  ["sk035", "sk muton", false],
+  ["sk muton", "sk and muton", true],
+  // альтернатива «*» или пустое условие = «что угодно»
+  ["что угодно", "abc or *", true],
+  ["abc", "abc *", true],
+  ["что угодно", "abc *", false],
+  ["xyz", "abc *", false],
+  ["что угодно", "abc or ^", true],
+  // кавычки склеивают фразу с пробелами
+  ["юбка шорты", '"юбка шорты"', true],
+  ["юбка-шорты", '"юбка шорты"', false],
 ];
 
 let likeFail = 0;
@@ -1345,12 +1370,17 @@ const FIELDS_CASES = [
   [["SK-MI-N30", "Товар N30"], "^Товар", true],
   [["SK-MI-N30", "Товар N30"], "^N30", false],
   [["SK-MI-N30", "Товар N3"], "n30$", true],
-  [["SK-MI", "N30"], "MI N30$", false],
+  // T-111: пробел — «И», каждое условие ищется по полям отдельно, поэтому
+  // «MI» может быть в артикуле, а «N30$» — в названии.
+  [["SK-MI", "N30"], "MI N30$", true],
   [["SK-MI", "N30"], "^SK-MI$", true],
   [["SK-MI", "N30"], "^N30$", true],
-  [["SK-MI", "N30"], "^SK-MI N30$", false],
+  [["SK-MI", "N30"], "^SK-MI N30$", true],
   [[null, "N30"], "^n30$", true],
   [[null, null], "^$", true],
+  // альтернативы «or» проверяются по каждому полю
+  [["SK-MI", "N30"], "^SK or ^XX", true],
+  [["SK-MI", "N30"], "^XX or ^YY", false],
   // без якорей — прежняя склейка (запрос может пересекать границу полей)
   [["SK-MI", "N30"], "MI N30", true],
 ];
@@ -1388,6 +1418,16 @@ for (const id of SEARCH_INPUTS) {
   if (!m[1].includes("^ = начало") || !m[1].includes("$ = конец")) {
     console.error(`  placeholder anchors FAIL: ${id} => ${JSON.stringify(m[1])}`);
   }
+  // T-111: подсказка про «ИЛИ» в самом поле
+  if (!m[1].includes("or = или")) {
+    console.error(`  placeholder or FAIL: ${id} => ${JSON.stringify(m[1])}`);
+  }
+}
+
+// T-111: подсказка при наведении объясняет «or» и «И» (пробел)
+const SEARCH_TIP_SRC = jsSrc.match(/const SEARCH_TIP_BASE = ([^;]+);/);
+if (!SEARCH_TIP_SRC || !/«or»/.test(SEARCH_TIP_SRC[1]) || !/«или»/.test(SEARCH_TIP_SRC[1])) {
+  console.error("  search tip FAIL: в SEARCH_TIP_BASE нет описания «or»/«или»");
 }
 
 // клиентских substring-фильтров по артикулу больше не осталось

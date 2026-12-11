@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "242";
+const UI_VERSION = "243";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -299,9 +299,12 @@ function filters() {
 // Расширенный поиск: «*» — любая последовательность символов (в т.ч. пустая),
 // всё остальное — буквально, регистр не важен. «abc*12*xyz» ищет именно в этом
 // порядке. «^» в начале привязывает к началу строки, «$» в конце — к концу;
-// внутри строки это обычные символы. Семантика совпадает с серверной
-// (app/services/common.py).
+// внутри строки это обычные символы. «or»/«или» — альтернатива (ИЛИ), пробел
+// между условиями — «И» (T-111). Кавычки склеивают фразу с пробелами.
+// Семантика совпадает с серверной (app/services/common.py).
 const _LIKE_RE_CACHE = new Map();
+const _LIKE_OR_WORDS = new Set(["or", "или"]);
+const _LIKE_AND_WORDS = new Set(["and", "и"]);
 function likeAnchors(query) {
   let body = String(query || "").trim();
   const start = body.startsWith("^");
@@ -310,33 +313,105 @@ function likeAnchors(query) {
   if (end) body = body.slice(0, -1);
   return { body, start, end };
 }
+// Запрос → условия «И»; каждое условие — список альтернатив «ИЛИ».
+// «^SK or ^SH * MUTON$ or PERO» → [["^SK","^SH"],["*MUTON$","PERO"]].
+function likeSplit(query) {
+  const s = String(query || "").trim();
+  if (!s) return [];
+  const tokens = [];
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (/\s/.test(ch)) { i += 1; continue; }
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      let buf = "";
+      while (j < s.length && s[j] !== ch) { buf += s[j]; j += 1; }
+      tokens.push({ text: buf, quoted: true });
+      i = j + 1;
+      continue;
+    }
+    let j = i;
+    let buf = "";
+    while (j < s.length && !/\s/.test(s[j])) { buf += s[j]; j += 1; }
+    tokens.push({ text: buf, quoted: false });
+    i = j;
+  }
+  const groups = [];
+  let alt = false;
+  for (const t of tokens) {
+    const low = t.text.toLowerCase();
+    if (!t.quoted && _LIKE_OR_WORDS.has(low)) { alt = groups.length > 0; continue; }
+    if (!t.quoted && _LIKE_AND_WORDS.has(low)) { alt = false; continue; }
+    // Одинокая «*» между условиями — «что угодно», то есть пустое «И»:
+    // её можно выбросить (в «a or *» она остаётся — там это «ИЛИ всё»).
+    if (!t.quoted && t.text === "*" && !alt) continue;
+    if (groups.length && alt) groups[groups.length - 1].push(t.text);
+    else groups.push([t.text]);
+    alt = false;
+  }
+  return groups;
+}
+// RegExp одной альтернативы; null — пустое условие (одни якоря/пробелы).
+function _likeAltRe(alt) {
+  const { body, start, end } = likeAnchors(alt);
+  if (!body) return null;
+  // экранируем всё (включая «*»), затем возвращаем «*» к любой последовательности
+  const src = body.toLowerCase()
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\\\*/g, ".*");
+  return new RegExp((start ? "^" : "") + src + (end ? "$" : ""));
+}
+// RegExp одного условия «И»: подходит любая из его альтернатив.
+function _likeGroupRe(alts) {
+  const res = (alts || []).map(_likeAltRe);
+  // Пустая альтернатива (одни якоря, «*» или "") — «что угодно»:
+  // всё условие «И» тогда истинно.
+  if (!res.length || res.some((r) => !r)) return /(?:)/;
+  const parts = res.map((r) => r.source);
+  // альтернатива с «^» проверяется с позиции 0, остальным нужен «.*»: иначе
+  // lookahead искал бы совпадение только в начале строки.
+  const body = parts.map((a) => (a.startsWith("^") ? a : ".*" + a)).join("|");
+  return new RegExp("(?=(?:" + body + "))");
+}
 function likeRe(query) {
   const q = String(query || "").trim().toLowerCase();
   if (_LIKE_RE_CACHE.has(q)) return _LIKE_RE_CACHE.get(q);
-  const { body, start, end } = likeAnchors(q);
-  // экранируем всё (включая «*»), затем возвращаем «*» к любой последовательности
-  const src = body
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/\\\*/g, ".*");
-  const re = new RegExp((start ? "^" : "") + src + (end ? "$" : ""));
+  const groups = likeSplit(q);
+  let re = /(?:)/;
+  if (groups.length === 1 && groups[0].length === 1) {
+    re = _likeAltRe(groups[0][0]) || /(?:)/;
+  } else if (groups.length) {
+    re = new RegExp(groups.map(_likeGroupRe).map((r) => r.source).join(""));
+  }
   if (_LIKE_RE_CACHE.size > 200) _LIKE_RE_CACHE.clear();
   _LIKE_RE_CACHE.set(q, re);
   return re;
 }
 
 function likeMatch(haystack, query) {
-  if (!likeAnchors(query).body) return true;
-  return likeRe(query).test(String(haystack == null ? "" : haystack).toLowerCase());
+  const q = String(query == null ? "" : query).trim();
+  if (!q) return true;
+  return likeRe(q).test(String(haystack == null ? "" : haystack).toLowerCase());
 }
 
 // Поиск по нескольким полям. Без якорей поля склеиваются, как раньше (запрос
-// может пересекать границу «артикул + название»); с якорями каждое поле
-// проверяется отдельно, иначе «$» упирался бы в конец склейки.
+// может пересекать границу «артикул + название»). С якорями каждое условие «И»
+// проверяется по каждому полю отдельно: «^SK N30» = артикул с начала SK И
+// (в артикуле или названии) N30; иначе «$» упирался бы в конец склейки.
 function likeMatchFields(query, fields) {
+  const groups = likeSplit(query);
+  if (!groups.length) return true;
   const list = (fields || []).map((f) => String(f == null ? "" : f));
-  const { start, end } = likeAnchors(query);
-  if (!start && !end) return likeMatch(list.join(" "), query);
-  return list.some((f) => likeMatch(f, query));
+  const anchored = groups.some((g) => g.some((a) => {
+    const { start, end } = likeAnchors(a);
+    return start || end;
+  }));
+  if (!anchored) return likeMatch(list.join(" "), query);
+  return groups.every((g) => {
+    const re = _likeGroupRe(g);
+    return list.some((f) => re.test(f.toLowerCase()));
+  });
 }
 
 function qs(params) {
@@ -1219,9 +1294,11 @@ function tabLike(id) {
 // «Артикулы ▾» складывается с поиском через «И» — но только в разделах,
 // где такой список есть.
 const SEARCH_TIP_BASE = "Поиск: «*» — любая часть, «^» в начале — с начала, "
-  + "«$» в конце — с конца. Пример: ^S*MUTON$ — артикулы, которые начинаются "
-  + "на S и заканчиваются на MUTON. Регистр не важен, «%», «_» и «.» — "
-  + "обычные символы.";
+  + "«$» в конце — с конца. Пример: ^S*MUTON$ — от S до MUTON. "
+  + "Пробел между условиями — «И», а «or»/«или» — альтернатива: "
+  + "^SK or ^SH * MUTON$ or N30$ — начинается на SK или SH и заканчивается "
+  + "на MUTON или N30. Фраза с пробелом — в кавычках: «BLACK WHITE». "
+  + "Регистр не важен, «%», «_» и «.» — обычные символы.";
 const SEARCH_TIP_LIST = " Список «Артикулы ▾» складывается с поиском через «И»: "
   + "строка должна пройти оба фильтра.";
 

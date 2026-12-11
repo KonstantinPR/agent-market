@@ -780,6 +780,27 @@ def test_api_replenish(db, api_client):
     assert data["meta"]["count"] == 1
 
 
+def test_api_replenish_article_like_or_and(db, api_client):
+    """T-111: фильтр артикула понимает «or»/«или», пробел — «И»."""
+    for art in ("SK004A-N30", "SK035-MUTON", "SK-IZABELLA2-N30-COLDWHITE",
+                "SH030-PERO", "XX-PERO"):
+        db.add(models.Product(article=art, name=art, net_cost=100.0))
+        db.add(models.CustomStock(article=art, quantity=10, net_cost=100))
+        _card(db, "wb", vendor=art)
+        db.add(_wb_row("w-" + art, art, TODAY, qty=10,
+                       income=9000.0, amount=10000.0))
+    db.commit()
+
+    resp = api_client.get("/api/replenish", params={
+        "date_from": D0.isoformat(), "date_to": TODAY.isoformat(),
+        "target_days": 30, "window_days": 30,
+        "article_like": "^SK or ^SH * MUTON$ or N30$ or PERO",
+    })
+    assert resp.status_code == 200
+    arts = {r["article"] for r in resp.json()["rows"]}
+    assert arts == {"SK004A-N30", "SK035-MUTON", "SH030-PERO"}
+
+
 def test_api_replenish_export(db, api_client):
     db.add(models.Product(article="WB-1", name="ВБ", net_cost=100.0))
     db.add(models.CustomStock(article="WB-1", quantity=50, net_cost=100))
