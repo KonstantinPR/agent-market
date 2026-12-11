@@ -37,6 +37,7 @@
    "Бренд"
   ],
   "optional_headers": [
+   "Описание",
    "Наименование",
    "Фото",
    "КИЗ",
@@ -80,34 +81,160 @@
   "Ссылка на главное фото"
  ],
  "fields": [
-  {"target": "Артикул", "converter": "offer_id", "size_source": "Размер", "separator": "-"},
-  {"target": "Предельная цена, руб.", "source": "Цена", "converter": "number"},
-  {"target": "НДС, %", "const": "Не облагается"},
-  {"target": "ТН ВЭД коды ЕАЭС", "source": "ТНВЭД", "converter": "tnved"},
-  {"target": "Вес в упаковке, г", "source": "Вес товара с упаковкой (г)", "fallback_source": "Вес с упаковкой (кг)", "fallback_multiplier": 1000, "converter": "number"},
-  {"target": "Ширина упаковки, мм", "source": "Ширина упаковки", "converter": "cm_to_mm"},
-  {"target": "Высота упаковки, мм", "source": "Высота упаковки", "converter": "cm_to_mm"},
-  {"target": "Длина упаковки, мм", "source": "Длина упаковки", "converter": "cm_to_mm"},
-  {"target": "Штрихкод (Серийный номер / EAN)", "source": "Баркоды", "converter": "text"},
-  {"target": "Бренд в одежде и обуви", "source": "Бренд", "converter": "text"},
-  {"target": "Объединить на одной карточке", "converter": "card_key"},
-  {"target": "Цвет товара", "source": "Цвет", "converter": "dictionary_multi"},
-  {"target": "Российский размер", "source": "Рос. размер", "converter": "russian_size"},
-  {"target": "Размер производителя", "source": "Размер", "converter": "text"},
-  {"target": "Тип", "const": "Джинсы"},
-  {"target": "Пол", "source": "Пол", "converter": "dictionary"},
-  {"target": "Нужен код маркировки", "source": "КИЗ", "converter": "marking"},
-  {"target": "Страна-изготовитель", "source": "Страна производства", "converter": "dictionary"},
-  {"target": "Состав материала", "source": "Состав", "converter": "composition"},
-  {"target": "Материал", "source": "Состав", "converter": "material"},
-  {"target": "Сезон", "source": "Сезон", "converter": "dictionary"},
-  {"target": "Вид застежки", "source": "Вид застежки", "converter": "dictionary_multi",
-   "aliases": {"пуговица": "Пуговицы", "молния": "Молния"}},
-  {"target": "Модель", "source": "Наименование", "converter": "model",
-   "keywords": {"капри": "капри", "клеш": "клеш", "заужен": "зауженные", "прямые": "прямые"}},
-  {"target": "Тип посадки", "source": "Тип посадки", "converter": "dictionary"},
-  {"target": "Тип ростовки", "source": "Тип ростовки", "converter": "dictionary"},
-  {"target": "Рост модели на фото", "source": "Рост модели на фото", "converter": "height_cm"}
+  {
+   "target": "Артикул",
+   "converter": "offer_id",
+   "size_source": "Размер",
+   "separator": "-"
+  },
+  {
+   "target": "Предельная цена, руб.",
+   "source": "Цена",
+   "converter": "number"
+  },
+  {
+   "target": "НДС, %",
+   "const": "Не облагается"
+  },
+  {
+   "target": "ТН ВЭД коды ЕАЭС",
+   "source": "ТНВЭД",
+   "converter": "tnved"
+  },
+  {
+   "target": "Вес в упаковке, г",
+   "source": "Вес товара с упаковкой (г)",
+   "fallback_source": "Вес с упаковкой (кг)",
+   "fallback_multiplier": 1000,
+   "converter": "number"
+  },
+  {
+   "target": "Ширина упаковки, мм",
+   "source": "Ширина упаковки",
+   "converter": "cm_to_mm"
+  },
+  {
+   "target": "Высота упаковки, мм",
+   "source": "Высота упаковки",
+   "converter": "cm_to_mm"
+  },
+  {
+   "target": "Длина упаковки, мм",
+   "source": "Длина упаковки",
+   "converter": "cm_to_mm"
+  },
+  {
+   "target": "Штрихкод (Серийный номер / EAN)",
+   "source": "Баркоды",
+   "converter": "text"
+  },
+  {
+   "target": "Бренд в одежде и обуви",
+   "source": "Бренд",
+   "converter": "text"
+  },
+  {
+   "target": "Объединить на одной карточке",
+   "converter": "card_key"
+  },
+  {
+   "target": "Аннотация",
+   "source": "Описание",
+   "converter": "text"
+  },
+  {
+   "target": "Название товара",
+   "source": "Наименование",
+   "converter": "text"
+  },
+  {
+   "target": "Артикул фото",
+   "converter": "card_key"
+  },
+  {
+   "target": "Цвет товара",
+   "source": "Цвет",
+   "converter": "dictionary_multi"
+  },
+  {
+   "target": "Российский размер",
+   "source": "Рос. размер",
+   "converter": "russian_size"
+  },
+  {
+   "target": "Размер производителя",
+   "source": "Размер",
+   "converter": "text"
+  },
+  {
+   "target": "Тип",
+   "const": "Джинсы"
+  },
+  {
+   "target": "Пол",
+   "source": "Пол",
+   "converter": "dictionary"
+  },
+  {
+   "target": "Нужен код маркировки",
+   "source": "КИЗ",
+   "converter": "marking"
+  },
+  {
+   "target": "Страна-изготовитель",
+   "source": "Страна производства",
+   "converter": "dictionary"
+  },
+  {
+   "target": "Состав материала",
+   "source": "Состав",
+   "converter": "composition"
+  },
+  {
+   "target": "Материал",
+   "source": "Состав",
+   "converter": "material"
+  },
+  {
+   "target": "Сезон",
+   "source": "Сезон",
+   "converter": "dictionary"
+  },
+  {
+   "target": "Вид застежки",
+   "source": "Вид застежки",
+   "converter": "dictionary_multi",
+   "aliases": {
+    "пуговица": "Пуговицы",
+    "молния": "Молния"
+   }
+  },
+  {
+   "target": "Модель",
+   "source": "Наименование",
+   "converter": "model",
+   "keywords": {
+    "капри": "капри",
+    "клеш": "клеш",
+    "заужен": "зауженные",
+    "прямые": "прямые"
+   }
+  },
+  {
+   "target": "Тип посадки",
+   "source": "Тип посадки",
+   "converter": "dictionary"
+  },
+  {
+   "target": "Тип ростовки",
+   "source": "Тип ростовки",
+   "converter": "dictionary"
+  },
+  {
+   "target": "Рост модели на фото",
+   "source": "Рост модели на фото",
+   "converter": "height_cm"
+  }
  ],
  "warnings": [
   {

@@ -265,6 +265,10 @@ def build_rows(
     key_header = str(profile.get("card_key") or "Артикул продавца")
     groups = _group_rows(source, key_header)
 
+    required_targets = [str(t) for t in (profile.get("required_targets") or [])]
+    required_set = set(required_targets)
+
+    all_issues: list[Issue] = []
     target_columns: dict[str, int] = {}
     for field_spec in profile.get("fields") or []:
         target = str(field_spec.get("target") or "")
@@ -272,15 +276,17 @@ def build_rows(
             continue
         col = template.column(target)
         if col is None:
-            raise TransferError(
-                f"В шаблоне Ozon нет колонки «{target}» — шаблон изменился, "
-                "перенос невозможен"
-            )
+            msg = f"В шаблоне Ozon нет колонки «{target}» — поле пропущено (шаблон не содержит эту колонку)"
+            issue = Issue("warning", msg, target=target)
+            if target in required_set:
+                raise TransferError(
+                    f"В шаблоне Ozon нет обязательной колонки «{target}» — шаблон изменился, перенос невозможен"
+                )
+            all_issues.append(issue)
+            continue
         target_columns[target] = col
 
-    required_targets = [str(t) for t in (profile.get("required_targets") or [])]
     non_blocking = {str(t) for t in (profile.get("non_blocking_missing") or [])}
-    all_issues: list[Issue] = []
     cards: list[CardResult] = []
     rows: list[RowResult] = []
 

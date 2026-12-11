@@ -234,6 +234,10 @@ def test_build_rows_groups_cards_and_fills_columns(template, wb_path):
     values = {template.column_header(col): value for col, value in first.values.items()}
     assert values["Артикул"] == "JZA-ONE-BLUE-29"
     assert values["Объединить на одной карточке"] == "JZA-ONE-BLUE"
+    # T-110
+    assert values["Аннотация"] == "Описание товара пример"
+    assert values["Название товара"] == "Джинсы женские клеш"
+    assert values["Артикул фото"] == "JZA-ONE-BLUE"
     assert values["Предельная цена, руб."] == 4900
     assert values["НДС, %"] == "Не облагается"
     assert values["Тип"] == "Джинсы"
