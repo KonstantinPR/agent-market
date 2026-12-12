@@ -724,33 +724,52 @@ def _reset_search_path(db: Session) -> None:
             pass
 
 
-def _refresh_plan(info, include_detail: bool, date_from, date_to) -> list:
-    """План под-этапов обновления для связки — чтобы показать их заранее."""
+def _refresh_plan(info, include_detail: bool, date_from, date_to,
+                  kinds: Optional[list] = None) -> list:
+    """План под-этапов обновления для связки — чтобы показать их заранее.
+
+    ``kinds`` ограничивает план упавшими видами при догрузке: запускаются
+    ровно они, поэтому и в плане не должно быть лишних под-этапов.
+    """
     try:
-        return refresh_service.plan_substeps(
+        plan = refresh_service.plan_substeps(
             info.marketplace, include_detail, date_from, date_to)
     except Exception:  # noqa: BLE001 — план не критичен для прогона
         return []
+    if kinds:
+        wanted = set(kinds)
+        plan = [s for s in plan if s.get("kind") in wanted]
+    return plan
 
 
 def _prefill_plan(job: dict, links: list, acts: list, include_detail: bool,
-                  date_from=None, date_to=None) -> None:
+                  date_from=None, date_to=None,
+                  per_cab: Optional[dict] = None) -> None:
     """Предсоздаёт все связки и все выбранные действия со статусом «ожидание».
 
     Модалка сразу показывает весь план: что будет происходить по каждой связке,
     а также под-этапы обновления (карточки/остатки/цены/…) серыми. Живой прогон
     потом меняет статусы этих же шагов.
+
+    ``per_cab`` (догрузка упавших шагов) ограничивает набор действий и видов
+    обновления конкретной связки — ровно то, что будет запущено.
     """
+    per_cab = per_cab or {}
     for info in links:
+        cab_plan = per_cab.get(info.id) or {}
+        cab_acts = [a for a in (cab_plan.get("actions") or acts)
+                    if a in _ACTION_BY_ID]
         cab = _cab_dict(info)
         cab["status"] = "pending"
         cab["steps"] = []
         cab["minpromo_path"] = None
         job["cabs"].append(cab)
-        for aid in acts:
+        for aid in cab_acts:
             label = _ACTION_BY_ID[aid]["label"]
-            plan = (_refresh_plan(info, include_detail, date_from, date_to)
-                    if aid == "refresh" else None)
+            plan = (_refresh_plan(
+                info, include_detail, date_from, date_to,
+                kinds=cab_plan.get("refresh_kinds"))
+                if aid == "refresh" else None)
             _add_step(job, cab, aid, _flat_label(cab, label),
                       substeps_plan=plan)
 
@@ -848,6 +867,20 @@ def _worker(job_id: int, acts: list, scope: str, include_detail: bool,
             finally:
                 if pinned:
                     _reset_search_path(db)
+    except Exception as e:  # noqa: BLE001 — непредвиденный сбой не должен молча давать «done»
+        msg = str(e)[:300]
+        for cab in job["cabs"]:
+            for step in cab["steps"]:
+                if step.get("status") in ("pending", "running"):
+                    step["status"] = "failed"
+                    step["error"] = msg
+                    job["failed"] += 1
+        if not job["steps"]:
+            job["steps"].append({
+                "action": "", "label": "Прогон прерван", "cab_id": None,
+                "status": "failed", "rows": 0, "note": "", "error": msg,
+            })
+            job["failed"] += 1
     finally:
         _reset_search_path(db)
         db.close()
