@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "242";
+const UI_VERSION = "243";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -13992,9 +13992,11 @@ async function buildPricingSettings() {
   );
 }
 
-const HIST_PAGE = 10;
-let _histRows = null;
-let _histShown = HIST_PAGE;
+// T-101: «История изменений» — снимки последних применений автопилота
+// (одно нажатие «Применить» = один снимок: что было и стало по цене/скидке).
+const APPLY_HIST_PAGE = 20;
+let _applyRuns = null;
+let _applyShown = [APPLY_HIST_PAGE, APPLY_HIST_PAGE];
 
 // Последнее применение автопилота по активной связке: пишется в зелёную строку
 // состояния (там же, где сводка расчёта), а не в тулбар — иначе длинный текст
@@ -14040,47 +14042,117 @@ function lastApplyStatusText() {
   return la ? fmtLastApplyFull(la) : "применений ещё не было";
 }
 
+function applyHistOnlyOzon(run) {
+  const mps = (run && run.marketplaces) || [];
+  return mps.length > 0 && mps.every((mp) => mp === "ozon");
+}
+
+function applyHistSummary(run, idx) {
+  const label = idx === 0 ? "Последнее применение"
+    : idx === 1 ? "Предыдущее применение" : "Применение " + (idx + 1);
+  const mps = ((run.marketplaces || []).map((mp) => MP_LABELS[mp] || mp)).join("+");
+  let s = label + ": " + String(run.applied_at || "").slice(0, 16);
+  if (mps) s += " · " + mps;
+  s += " · изменений: " + fmt(run.count);
+  const a = run.actions || {};
+  const parts = [];
+  if (a.RAISE) parts.push("поднять " + a.RAISE);
+  if (a.LOWER) parts.push("снизить " + a.LOWER);
+  if (a.HALVE) parts.push("÷2 " + a.HALVE);
+  if (a.MIN) parts.push("мин. " + a.MIN);
+  if (parts.length) s += " (" + parts.join(", ") + ")";
+  if (run.avg_before_price != null && run.avg_after_price != null) {
+    s += " · витрина ср. " + fmt(run.avg_before_price) + " → " +
+      fmt(run.avg_after_price) + " ₽";
+  }
+  if (!applyHistOnlyOzon(run) && run.avg_before_discount != null &&
+      run.avg_after_discount != null) {
+    s += " · скидка ср. " + fmt(run.avg_before_discount) + "% → " +
+      fmt(run.avg_after_discount) + "%";
+  }
+  if (run.articles_total > run.articles.length) {
+    s += " · показаны первые " + fmt(run.articles.length);
+  }
+  return s;
+}
+
+function applyHistHeaders(run) {
+  const moneyDelta = (v) => v == null ? "—"
+    : '<span class="' + cls(v) + '">' + (Number(v) > 0 ? "+" : "") + fmtMoney(v) + "</span>";
+  const heads = [
+    { k: "article", label: "Артикул", render: cellFmts.text },
+    { k: "name", label: "Наименование", render: cellFmts.text },
+    { k: "marketplace", label: "МП", render: (v) => MP_LABELS[v] || v || "—" },
+    { k: "action", label: "Решение", render: actionCell },
+    { k: "before_price", label: "Цена было, руб", num: true, render: cellFmts.money },
+    { k: "after_price", label: "Цена стало, руб", num: true, render: cellFmts.money },
+    { k: "_delta_price", label: "Δ цены, руб", num: true, render: moneyDelta },
+  ];
+  if (!applyHistOnlyOzon(run)) {
+    heads.push(
+      { k: "before_discount", label: "Скидка было, %", num: true, render: (v) => v == null ? "—" : fmt(v) + "%" },
+      { k: "after_discount", label: "Скидка стало, %", num: true, render: (v) => v == null ? "—" : fmt(v) + "%" },
+      { k: "_delta_discount", label: "Δ скидки, п.п.", num: true, render: (v) => v == null ? "—"
+        : '<span class="' + cls(v) + '">' + (Number(v) > 0 ? "+" : "") + fmt(v) + "</span>" },
+    );
+  }
+  heads.push({ k: "reason", label: "Причина", render: cellFmts.reasonShort });
+  return heads;
+}
+
+function applyHistRows(rows) {
+  return (rows || []).map((r) => Object.assign({}, r, {
+    _delta_price: r.after_price == null ? null
+      : Number(r.after_price) - Number(r.before_price || 0),
+    _delta_discount: r.after_discount == null ? null
+      : Number(r.after_discount) - Number(r.before_discount || 0),
+  }));
+}
+
+function renderApplyHistory() {
+  const box = $("#pricingHistory");
+  if (!_applyRuns || !_applyRuns.length) {
+    box.innerHTML = '<div class="empty">История пуста — снимок появится после первого применения скидок через API</div>';
+    return;
+  }
+  let html = "";
+  _applyRuns.forEach((run, idx) => {
+    const rows = applyHistRows(run.articles);
+    const shown = Math.min(_applyShown[idx] || APPLY_HIST_PAGE, rows.length);
+    html += '<div class="pricing-apply-run">';
+    html += '<div class="pricing-apply-head">' + escapeHtml(applyHistSummary(run, idx)) + "</div>";
+    html += '<div class="table-wrap">' +
+      table(applyHistHeaders(run), rows.slice(0, shown)) + "</div>";
+    const rest = rows.length - shown;
+    if (rest > 0) {
+      html += '<div class="pricing-apply-more"><button class="btn small" data-apply-more="' +
+        idx + '">Ещё ' + Math.min(rest, APPLY_HIST_PAGE) + " · осталось " + rest +
+        "</button></div>";
+    }
+    html += "</div>";
+  });
+  box.innerHTML = html;
+  box.querySelectorAll("button[data-apply-more]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const i = Number(btn.dataset.applyMore);
+      _applyShown[i] = (_applyShown[i] || APPLY_HIST_PAGE) + APPLY_HIST_PAGE;
+      renderApplyHistory();
+    });
+  });
+}
+
 async function renderPricingHistory() {
   const box = $("#pricingHistory");
   let data;
   try {
-    data = await api("/pricing/history?limit=200");
+    data = await api("/pricing/apply-history?runs=2");
   } catch (err) {
-    box.innerHTML = '<div class="empty">Не удалось загрузить журнал</div>';
+    box.innerHTML = '<div class="empty">Не удалось загрузить историю изменений</div>';
     return;
   }
-  _histRows = data.rows;
-  _histShown = HIST_PAGE;
-  if (!_histRows.length) {
-    box.innerHTML = '<div class="empty">Журнал пуст — решения записываются здесь при применении скидок через WB API</div>';
-    return;
-  }
-  renderHistorySlice();
-}
-
-function renderHistorySlice() {
-  const box = $("#pricingHistory");
-  const headers = [
-    { k: "calculated_at", label: "Когда", render: cellFmts.text },
-    { k: "article", label: "Артикул", render: cellFmts.text },
-    { k: "action", label: "Решение", render: actionCell },
-    { k: "status", label: "Статус", render: cellFmts.text },
-    { k: "before_discount", label: "Было, %", num: true, render: (v) => v == null ? "—" : fmt(v) + "%" },
-    { k: "after_discount", label: "Стало, %", num: true, render: (v) => v == null ? "—" : fmt(v) + "%" },
-    { k: "applied_at", label: "Применено", render: cellFmts.text },
-    { k: "reason", label: "Причина", render: cellFmts.text },
-  ];
-  const shown = Math.min(_histShown, _histRows.length);
-  let html = table(headers, _histRows.slice(0, shown));
-  const rest = _histRows.length - shown;
-  if (rest > 0) {
-    html += '<div style="margin-top:8px"><button id="historyMore" class="btn small">Ещё ' + Math.min(rest, HIST_PAGE) + ' · осталось ' + rest + '</button></div>';
-  } else {
-    html += '<div style="margin-top:8px;opacity:.65">Показаны все ' + shown + ' записей журнала</div>';
-  }
-  box.innerHTML = html;
-  const btn = $("#historyMore");
-  if (btn) btn.addEventListener("click", () => { _histShown += HIST_PAGE; renderHistorySlice(); });
+  _applyRuns = data.runs || [];
+  _applyShown = [APPLY_HIST_PAGE, APPLY_HIST_PAGE];
+  renderApplyHistory();
 }
 
 function pricingWithDates(s) {

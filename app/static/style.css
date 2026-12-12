@@ -1429,6 +1429,13 @@ td.cell-wrap { white-space: normal; min-width: 320px; max-width: 520px; line-hei
 .p-skip { background: #fff8e6; color: #8a6d00; border: 1px solid #f2e0b0; }
 .p-min { background: #eaf2ff; color: #0849a3; border: 1px solid #c5d7ff; }
 .pricing-h { font-size: 13px; color: #333; margin: 18px 0 8px; }
+/* T-101: снимки последних применений автопилота (история изменений). */
+.pricing-apply-run { margin-bottom: 16px; }
+.pricing-apply-head {
+  font-size: 12px; color: #444; background: #f7f8fa; border: 1px solid #e3e6ea;
+  border-radius: 4px; padding: 6px 10px; margin-bottom: 6px;
+}
+.pricing-apply-more { margin-top: 6px; }
 .repl-toggle { width: 16px; height: 16px; cursor: pointer; }
 
 .dz-row {

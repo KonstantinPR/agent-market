@@ -2797,6 +2797,57 @@ def test_last_apply_summary_top_limits_articles(db):
     assert res["top"] == 2
 
 
+def _apply_rec(db, art, when, *, mp="wb", action="LOWER", name=None,
+               before_p=2000.0, after_p=1600.0, before_d=10.0, after_d=20.0,
+               applied=True, status="applied"):
+    db.add(models.PriceChange(
+        article=art, name=name or art, nm_id="111", marketplace=mp,
+        calculated_at=datetime.now(),
+        applied_at=when if applied else None,
+        before_price=before_p, after_price=after_p if applied else None,
+        before_discount=before_d, after_discount=after_d if applied else None,
+        action=action, status=status if applied else "suggested", reason="тест",
+    ))
+    db.commit()
+
+
+def test_apply_history_returns_two_last_batches(db):
+    """T-101: история — снимки двух последних применений, старые не попадают."""
+    old = datetime.now() - timedelta(days=3)
+    prev = datetime.now() - timedelta(days=1)
+    last = datetime.now()
+    _apply_rec(db, "OLD", old)
+    _apply_rec(db, "P1", prev, name="Первый")
+    _apply_rec(db, "P2", prev, action="RAISE")
+    _apply_rec(db, "L1", last, name="Последний")
+
+    runs = pricing_service.apply_history(db, runs=2)
+    assert len(runs) == 2
+    assert runs[0]["count"] == 1 and runs[0]["articles"][0]["article"] == "L1"
+    assert runs[0]["articles"][0]["name"] == "Последний"
+    assert runs[1]["count"] == 2
+    assert {a["article"] for a in runs[1]["articles"]} == {"P1", "P2"}
+    assert runs[1]["actions"] == {"LOWER": 1, "RAISE": 1}
+    assert runs[0]["articles"][0]["before_price"] == 2000.0
+    assert runs[0]["articles"][0]["after_discount"] == 20.0
+    # старый прогон в историю не попал
+    assert all(a["article"] != "OLD" for run in runs for a in run["articles"])
+
+
+def test_apply_history_filters_marketplace_and_skips_not_applied(db):
+    at = datetime.now()
+    _apply_rec(db, "W1", at, mp="wb")
+    _apply_rec(db, "O1", at, mp="ozon", before_p=500.0, after_p=450.0)
+    _apply_rec(db, "N1", at, applied=False)
+
+    wb = pricing_service.apply_history(db, marketplace="wb")
+    assert wb[0]["count"] == 1
+    assert [a["article"] for a in wb[0]["articles"]] == ["W1"]
+    oz = pricing_service.apply_history(db, marketplace="ozon")
+    assert oz[0]["marketplaces"] == ["ozon"]
+    assert oz[0]["articles"][0]["article"] == "O1"
+
+
 def test_record_writes_marketplace_and_vis_prices(db):
     """apply_rows пишет marketplace=wb и витринные цены до/после."""
     res = pricing_service.apply_rows(

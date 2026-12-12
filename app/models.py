@@ -263,6 +263,7 @@ class PriceChange(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     article: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(500), default="")
     nm_id: Mapped[str] = mapped_column(String(40), default="")
     marketplace: Mapped[str] = mapped_column(String(10), default="wb", index=True)
     calculated_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), index=True)

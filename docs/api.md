@@ -220,6 +220,7 @@
 | POST | `/api/pricing/apply-min` | `pricing_apply_min` | Минимальные (break-even) цены в WB: где цена ниже пола, ставим пол/скидку 0%. |
 | GET | `/api/pricing/defaults` | `pricing_defaults` |  |
 | POST | `/api/pricing/export` | `pricing_export` | Рекомендации автопилота в Excel. Изменения в WB API НЕ вносятся. |
+| GET | `/api/pricing/apply-history` | `pricing_apply_history` | Снимки последних применений автопилота (история изменений, T-101). |
 | GET | `/api/pricing/history` | `pricing_history` | Журнал решений автопилота (последние события). |
 | GET | `/api/pricing/last-apply` | `pricing_last_apply` | Последнее применение автопилота по активной связке (плашка + зелёная строка). |
 | POST | `/api/pricing/minpromo-export` | `pricing_minpromo_export` | Файл «Минимальные цены и блокировки для автоакций» WB (.xlsx). |

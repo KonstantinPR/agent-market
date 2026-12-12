@@ -859,6 +859,16 @@ assert.ok(/refreshPricingLastApply\("wb"\)/.test(jsSrc) &&
 assert.strictEqual((jsSrc.match(/summary \+= " · " \+ lastApplyStatusText\(\);/g) || []).length, 2,
   "последнее применение добавляется в сводку WB и Ozon");
 
+// T-101: вместо журнала решений — история изменений (снимки двух применений).
+assert.ok(htmlSrc.includes("История изменений") && !htmlSrc.includes("Журнал решений"),
+  "под таблицей автопилота — «История изменений», а не «Журнал решений»");
+assert.ok(jsSrc.includes('api("/pricing/apply-history?runs=2")'),
+  "app.js грузит снимки последних применений из /pricing/apply-history");
+assert.ok(jsSrc.includes("function applyHistSummary") &&
+  jsSrc.includes("function applyHistHeaders") &&
+  jsSrc.includes("function renderApplyHistory"),
+  "история изменений рисуется по снимкам: сводка, колонки, блоки применений");
+
 // Пустое состояние автопилота: «все строки скрыл фильтр» ≠ «нет данных».
 assert.ok(/function pricingEmptyText\(/.test(jsSrc),
   "есть helper pricingEmptyText для пустого состояния автопилота");

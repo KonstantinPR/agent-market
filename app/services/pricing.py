@@ -2050,7 +2050,8 @@ def record_minpromo_export(db: Session, rows: list, s: dict) -> int:
         if price is None:
             continue
         db.add(models.PriceChange(
-            article=r["article"], nm_id=str(r.get("nm_id") or ""),
+            article=r["article"], name=str(r.get("name") or ""),
+            nm_id=str(r.get("nm_id") or ""),
             marketplace="wb",
             calculated_at=now, applied_at=None,
             before_price=float(r.get("current_vis") or 0),
@@ -2152,6 +2153,111 @@ def last_apply_summary(db: Session, marketplace: Optional[str] = None,
         "articles_total": n,
         "top": top,
     }
+
+
+def apply_history(db: Session, marketplace: Optional[str] = None,
+                  runs: int = 2, limit: int = 2000) -> list:
+    """Снимки последних применений автопилота — по одному на «Применить» (T-101).
+
+    «Пачка» — записи журнала с общим applied_at (см. ``_LAST_APPLY_TOL_SECONDS``).
+    Возвращает применённые строки каждого применения: что было и стало по цене
+    витрины и скидке, решение и причину. UI рисует по ним «Историю изменений»
+    вместо журнала решений.
+    """
+    runs = max(1, min(int(runs or 1), 5))
+    limit = max(1, min(int(limit or 1), 5000))
+    cond = [
+        models.PriceChange.applied_at.is_not(None),
+        models.PriceChange.status == "applied",
+    ]
+    if marketplace in ("wb", "ozon"):
+        cond.append(models.PriceChange.marketplace == marketplace)
+
+    stamps = db.execute(
+        select(models.PriceChange.applied_at).where(*cond)
+        .order_by(models.PriceChange.applied_at.desc())
+    ).scalars().all()
+    batches: list = []
+    for at in stamps:
+        if at is None:
+            continue
+        if any(abs((at - b).total_seconds()) <= _LAST_APPLY_TOL_SECONDS
+               for b in batches):
+            continue
+        batches.append(at)
+        if len(batches) >= runs:
+            break
+
+    def _avg(total, cnt):
+        return round(total / cnt, 2) if cnt else None
+
+    out = []
+    for at in batches:
+        rows = db.execute(
+            select(models.PriceChange).where(
+                *cond,
+                models.PriceChange.applied_at
+                >= at - timedelta(seconds=_LAST_APPLY_TOL_SECONDS),
+                models.PriceChange.applied_at
+                <= at + timedelta(seconds=_LAST_APPLY_TOL_SECONDS),
+            ).order_by(models.PriceChange.article)
+        ).scalars().all()
+        action_counts: dict = {}
+        sum_before_p = sum_after_p = 0.0
+        cnt_p = 0
+        sum_before_d = sum_after_d = 0.0
+        cnt_d = 0
+        # Старые записи журнала (до T-101) не хранили наименование — добираем
+        # его из каталога, чтобы снимок был читаемым и для прошлых применений.
+        missing = [r.article for r in rows if r.article and not (r.name or "")]
+        names: dict = {}
+        if missing:
+            names = dict(db.execute(
+                select(models.Product.article, models.Product.name)
+                .where(models.Product.article.in_(missing))
+            ).all())
+        for r in rows:
+            action_counts[r.action] = action_counts.get(r.action, 0) + 1
+            if r.before_price is not None and r.after_price is not None:
+                sum_before_p += float(r.before_price)
+                sum_after_p += float(r.after_price)
+                cnt_p += 1
+            if r.before_discount is not None and r.after_discount is not None:
+                sum_before_d += float(r.before_discount)
+                sum_after_d += float(r.after_discount)
+                cnt_d += 1
+        articles = [
+            {
+                "article": r.article,
+                "name": r.name or names.get(r.article, "") or "",
+                "nm_id": r.nm_id or "",
+                "marketplace": r.marketplace or "",
+                "action": r.action,
+                "before_price": float(r.before_price or 0),
+                "after_price": (float(r.after_price)
+                                if r.after_price is not None else None),
+                "before_discount": float(r.before_discount or 0),
+                "after_discount": (float(r.after_discount)
+                                   if r.after_discount is not None else None),
+                "reason": r.reason or "",
+                "applied_at": str(r.applied_at) if r.applied_at else None,
+            }
+            for r in rows[:limit]
+        ]
+        out.append({
+            "applied_at": str(at),
+            "marketplaces": sorted({r.marketplace for r in rows if r.marketplace}),
+            "count": len(rows),
+            "actions": action_counts,
+            "avg_before_price": _avg(sum_before_p, cnt_p),
+            "avg_after_price": _avg(sum_after_p, cnt_p),
+            "avg_before_discount": _avg(sum_before_d, cnt_d),
+            "avg_after_discount": _avg(sum_after_d, cnt_d),
+            "articles": articles,
+            "articles_total": len(rows),
+            "limit": limit,
+        })
+    return out
 
 
 def _base_row(f: dict) -> dict:
@@ -4038,7 +4144,8 @@ def _record(db: Session, rows: list, applied_at: Optional[datetime], error: Opti
                       and r.get("status") == "applied"
                       and error is None)
         db.add(models.PriceChange(
-            article=r["article"], nm_id=str(r.get("nm_id") or ""),
+            article=r["article"], name=str(r.get("name") or ""),
+            nm_id=str(r.get("nm_id") or ""),
             marketplace="wb",
             calculated_at=datetime.now(), applied_at=applied_at if is_applied else None,
             before_price=_wb_vis(r.get("price"), r.get("current_discount")),

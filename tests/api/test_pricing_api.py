@@ -177,6 +177,28 @@ def test_last_apply_endpoint_empty(db, api_client):
     assert body["last_apply"] is None
 
 
+def test_apply_history_endpoint_after_apply(db, api_client):
+    """T-101: история изменений отдаёт снимок последнего применения."""
+    _seed(db, "TST-1", "1001", stock=1000,
+          sales=[(5, 1, 0), (14, 1, 0), (40, 1, 0)], funnel=(200, 3, 2, 0, 0))
+    api_client.post("/api/pricing/apply", json=T85_OFF)
+    body = api_client.get("/api/pricing/apply-history?runs=2").json()
+    assert len(body["runs"]) == 1
+    run = body["runs"][0]
+    assert run["count"] == 1
+    assert run["marketplaces"] == ["wb"]
+    row = run["articles"][0]
+    assert row["article"] == "TST-1"
+    assert row["name"] == "TST-1"
+    assert row["action"] == "LOWER"
+    assert row["before_discount"] == 0.0 and row["after_discount"] > 0
+
+
+def test_apply_history_endpoint_empty(db, api_client):
+    body = api_client.get("/api/pricing/apply-history").json()
+    assert body["runs"] == []
+
+
 def test_apply_error_returns_502_and_logs(db, api_client, stub_wb):
     _seed(db, "TST-1", "1001", stock=1000,
           sales=[(5, 1, 0), (14, 1, 0), (40, 1, 0)], funnel=(200, 3, 2, 0, 0))

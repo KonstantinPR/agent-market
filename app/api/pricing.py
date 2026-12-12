@@ -113,6 +113,19 @@ def pricing_last_apply(mp: str = "", top: int = 10, db: Session = Depends(get_db
     return {"last_apply": res}
 
 
+@router.get("/pricing/apply-history")
+def pricing_apply_history(mp: str = "", runs: int = 2, limit: int = 2000,
+                          db: Session = Depends(get_db)):
+    """T-101: снимки последних применений автопилота (история изменений).
+
+    mp = wb|ozon фильтрует по маркетплейсу; пусто — все применения связки.
+    ``runs`` — сколько последних применений вернуть (1..5).
+    """
+    marketplace = mp if mp in ("wb", "ozon") else None
+    return {"runs": pricing_service.apply_history(
+        db, marketplace=marketplace, runs=runs, limit=limit)}
+
+
 @router.get("/pricing/history")
 def pricing_history(limit: int = 50, db: Session = Depends(get_db)):
     """Журнал решений автопилота (последние события)."""

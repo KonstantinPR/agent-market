@@ -44,6 +44,8 @@ def ensure_schema(seed: bool = True) -> None:
             ("price_changes", "marketplace VARCHAR(10) NOT NULL DEFAULT 'wb'"),
             ("price_changes", "before_price NUMERIC(10, 2) NOT NULL DEFAULT 0"),
             ("price_changes", "after_price NUMERIC(10, 2)"),
+            # T-101: наименование в истории изменений (снимок таблицы автопилота).
+            ("price_changes", "name VARCHAR(500) NOT NULL DEFAULT ''"),
         ]:
             conn.execute(text(
                 f"ALTER TABLE {col} ADD COLUMN IF NOT EXISTS {ddl}"

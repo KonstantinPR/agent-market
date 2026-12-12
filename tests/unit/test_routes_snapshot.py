@@ -86,6 +86,7 @@ GET /api/ozon/placement-summary
 GET /api/prices
 GET /api/pricing-ozon/defaults
 GET /api/pricing/defaults
+GET /api/pricing/apply-history
 GET /api/pricing/history
 GET /api/pricing/last-apply
 GET /api/progress

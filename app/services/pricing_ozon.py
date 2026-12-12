@@ -1261,7 +1261,8 @@ def _record_ozon(db: Session, rows: list, applied_at: Optional[datetime],
         is_applied = (r["action"] in ("RAISE", "LOWER", "MIN")
                       and r.get("status") == "applied" and error is None)
         db.add(models.PriceChange(
-            article=r["article"], nm_id=str(r.get("nm_id") or ""),
+            article=r["article"], name=str(r.get("name") or ""),
+            nm_id=str(r.get("nm_id") or ""),
             marketplace="ozon",
             calculated_at=datetime.now(),
             applied_at=applied_at if is_applied else None,
