@@ -1951,3 +1951,18 @@ def test_responsive_css_manifest():
     js = APP_JS.read_text(encoding="utf-8")
     assert "ticket-col-selected" in js
     assert "ticketSectionSelect" in js
+
+
+def test_crop_cutout_mode_ui():
+    """«Кроп изображений»: выбор режима и запас поля для вырезания модели."""
+    html = APP_JS.with_name("index.html").read_text(encoding="utf-8")
+    js = APP_JS.read_text(encoding="utf-8")
+    assert 'id="autoCropMode"' in html, "нет выбора режима кропа"
+    assert 'value="cutout"' in html, "нет варианта «вырезать модель»"
+    assert 'id="autoCropMargin"' in html, "нет поля запаса"
+    assert 'id="autoCropMarginWrap"' in html, "нет обёртки поля запаса"
+    assert 'fd.append("mode", mode)' in js, "UI не отправляет режим"
+    assert 'fd.append("margin"' in js, "UI не отправляет запас"
+    assert "syncAutoCropMode" in js, "поле запаса не переключается по режиму"
+    assert 'initMenuSelect("autoCropMode")' in js, "селект режима не стилизован"
+    assert "Вырезаю модель нейросетью" in js, "нет статуса для режима вырезания"

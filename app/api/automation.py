@@ -4,6 +4,7 @@
 import json
 
 from fastapi import Form
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 from app.api._common import *  # noqa: F401,F403
@@ -11,6 +12,7 @@ from app.services import barcodes as barcode_service
 from app.services import body_retouch as body_service
 from app.services import face_retouch as face_service
 from app.services import img_cropper as crop_service
+from app.services import img_cutout as cutout_service
 from app.services import img_foldering as foldering_service
 from app.services import names_multiply as names_service
 
@@ -310,7 +312,14 @@ async def automation_crop_build(
     files: List[UploadFile] = File(default=[]),
     type_clothes: str = Form("Одежда по пояс"),
     articles: str = Form(""),
+    mode: str = Form("simple"),
+    margin: int = Form(cutout_service.DEFAULT_MARGIN),
 ):
+    """Кроп ZIP-ом. ``mode``: ``simple`` — обрезка по краям (как раньше),
+    ``cutout`` — вырезание силуэта нейросетью u2net на белую канву."""
+    if mode not in ("simple", "cutout"):
+        raise HTTPException(status_code=400, detail=f"Неизвестный режим кропа: {mode}")
+
     items: list[tuple[str, bytes]] = []
     for upf in files or []:
         data = await upf.read()
@@ -331,7 +340,17 @@ async def automation_crop_build(
 
     if not items:
         raise HTTPException(status_code=400, detail="Нет изображений для обработки")
-    buf = crop_service.crop_images(items, type_clothes)
+    # Сегментация — секунда на фото и грузит CPU: в тредпул, чтобы не держать
+    # event loop и остальные запросы на пачке из 20+ кадров.
+    if mode == "cutout":
+        try:
+            buf = await run_in_threadpool(
+                cutout_service.cutout_images, items, type_clothes, margin
+            )
+        except cutout_service.CutoutError as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+    else:
+        buf = await run_in_threadpool(crop_service.crop_images, items, type_clothes)
     return _zip_response(buf, "crop.zip")
 
 

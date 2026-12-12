@@ -230,6 +230,56 @@ def test_crop_build_no_images(client):
     assert r.status_code == 400
 
 
+def test_crop_build_cutout_mode(client, monkeypatch):
+    from app.services import img_cutout as cutout_service
+
+    seen = {}
+
+    def _fake(items, type_clothes, margin):
+        seen.update(count=len(items), type=type_clothes, margin=margin)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("p.JPG", b"cut")
+        buf.seek(0)
+        return buf
+
+    monkeypatch.setattr(cutout_service, "cutout_images", _fake)
+    r = client.post(
+        "/api/automation/crop/build",
+        data={"type_clothes": "Модель в полный рост", "mode": "cutout", "margin": "12"},
+        files=[("files", ("p.png", _png_bytes(), "image/png"))],
+    )
+    assert r.status_code == 200
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert z.namelist() == ["p.JPG"]
+    assert seen == {"count": 1, "type": "Модель в полный рост", "margin": 12}
+
+
+def test_crop_build_cutout_model_missing(client, monkeypatch):
+    from app.services import img_cutout as cutout_service
+
+    def _fail(*_a, **_kw):
+        raise cutout_service.CutoutError("Модель u2net не найдена")
+
+    monkeypatch.setattr(cutout_service, "cutout_images", _fail)
+    r = client.post(
+        "/api/automation/crop/build",
+        data={"mode": "cutout"},
+        files=[("files", ("p.png", _png_bytes(), "image/png"))],
+    )
+    assert r.status_code == 503
+    assert "u2net" in r.json()["detail"]
+
+
+def test_crop_build_unknown_mode(client):
+    r = client.post(
+        "/api/automation/crop/build",
+        data={"mode": "magic"},
+        files=[("files", ("p.png", _png_bytes(), "image/png"))],
+    )
+    assert r.status_code == 400
+
+
 # ------------------------------------------------------------------ штрихкоды
 
 

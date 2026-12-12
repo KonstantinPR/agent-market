@@ -1214,14 +1214,19 @@
 
   <section id="tab-automation-crop" class="pane">
     <div class="wb-form">
-      <p class="hint">Кроп изображений: обрезка фона и вставка на белую канву. Можно загрузить файлы и/или указать артикулы (фото возьмутся с Яндекс.Диска). Фото должны быть очищены по краям от резких деталей — грязи, рук, посторонних предметов.</p>
+      <p class="hint">Кроп изображений: обрезка фона и вставка на белую канву. Можно загрузить файлы и/или указать артикулы (фото возьмутся с Яндекс.Диска). <b>Обрезать по краям</b> — прежний режим: рамка ищется по контрасту, поэтому фото должно быть заранее очищено по краям от резких деталей. <b>Вырезать модель</b> — нейросеть u2net находит силуэт (модель и одежду) и переносит его на белый фон с запасом: стена, пол, потолок, руки и посторонние предметы по краям отбрасываются. Первый запуск скачивает модель (~176 МБ), дальше всё работает офлайн.</p>
       <div class="toolbar">
+        <select id="autoCropMode" title="Что делать с фоном вокруг модели">
+          <option value="simple" selected>Обрезать по краям</option>
+          <option value="cutout">Вырезать модель (u2net)</option>
+        </select>
         <select id="autoCropType" title="Категория кадра: задаёт рамку кропа">
           <option value="Одежда по пояс" selected>Одежда по пояс</option>
           <option value="Обувь без модели">Обувь без модели</option>
           <option value="Обувь без модели малыши">Обувь без модели малыши</option>
           <option value="Модель в полный рост">Модель в полный рост</option>
         </select>
+        <label id="autoCropMarginWrap" class="hidden" title="Свободное поле вокруг силуэта: % стороны канвы">Запас, % <input type="number" id="autoCropMargin" min="0" max="25" step="1" value="6" style="width:70px"></label>
         <button id="autoCropBuild" class="btn btn-primary">Скачать ZIP</button>
       </div>
       <div class="dz-row">
@@ -1491,7 +1496,7 @@
   </div>
 </div>
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=243"></script>
+  <script src="/static/app.js?v=244"></script>
   <div id="xyzDrillModal" class="xyz-modal hidden">
     <div class="xyz-modal-backdrop" id="xyzDrillBackdrop"></div>
     <div class="xyz-modal-dialog" role="dialog" aria-modal="true">

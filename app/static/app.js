@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "243";
+const UI_VERSION = "244";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -7934,9 +7934,18 @@ async function onAutoNamesDownload() {
 
 async function onAutoCropBuild() {
   const msg = statusEl();
-  if (msg) { msg.textContent = "Обрабатываю изображения…"; msg.classList.remove("error"); }
+  const modeEl = document.getElementById("autoCropMode");
+  const mode = (modeEl || {}).value || "simple";
+  if (msg) {
+    msg.textContent = mode === "cutout"
+      ? "Вырезаю модель нейросетью… (первый запуск скачивает модель)"
+      : "Обрабатываю изображения…";
+    msg.classList.remove("error");
+  }
   try {
     const fd = new FormData();
+    fd.append("mode", mode);
+    fd.append("margin", (document.getElementById("autoCropMargin") || {}).value || "6");
     fd.append("type_clothes", (document.getElementById("autoCropType") || {}).value || "Одежда по пояс");
     fd.append("articles", (document.getElementById("autoCropArticles") || {}).value || "");
     const fileEl = document.getElementById("autoCropFiles");
@@ -7946,6 +7955,13 @@ async function onAutoCropBuild() {
   } catch (err) {
     if (msg) { msg.textContent = "Ошибка: " + err.message; msg.classList.add("error"); }
   }
+}
+
+// Поле «запас» имеет смысл только для вырезания силуэта.
+function syncAutoCropMode() {
+  const mode = (document.getElementById("autoCropMode") || {}).value || "simple";
+  const wrap = document.getElementById("autoCropMarginWrap");
+  if (wrap) wrap.classList.toggle("hidden", mode !== "cutout");
 }
 
 // ------------------------------------------------------- обработка лиц
@@ -8593,6 +8609,8 @@ function initAutomationTabs() {
   if (nd) nd.addEventListener("click", onAutoNamesDownload);
   const cb = document.getElementById("autoCropBuild");
   if (cb) cb.addEventListener("click", onAutoCropBuild);
+  const cmode = document.getElementById("autoCropMode");
+  if (cmode) cmode.addEventListener("change", syncAutoCropMode);
   const fr = document.getElementById("autoFaceRunFolder");
   if (fr) fr.addEventListener("click", () => onAutoFaceStart(false));
   const ff = document.getElementById("autoFaceRunFiles");
@@ -8626,6 +8644,8 @@ function initAutomationTabs() {
   initMenuSelect("autoFoldNumMode");
   initAutoFoldNum();
   initMenuSelect("autoCropType");
+  initMenuSelect("autoCropMode");
+  syncAutoCropMode();
   initMenuSelect("autoBarType");
   initMenuSelect("autoFaceVariant");
   initMenuSelect("autoFaceReference");
