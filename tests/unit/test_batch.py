@@ -316,3 +316,28 @@ def test_prefill_plan_lists_all_actions_and_cabs():
     assert "Реализация" in [s["label"] for s in oz_refresh["substeps_plan"]]
     # у не-refresh шагов плана под-этапов нет
     assert "substeps_plan" not in job["cabs"][0]["steps"][1]
+
+
+def test_prefill_plan_retry_only_failed_actions_and_kinds():
+    """Догрузка (per_cab): в плане только упавшие действия и виды обновления."""
+    job = {"id": 1, "status": "running", "scope": "all",
+           "actions": ["refresh", "recalc"],
+           "started_at": "", "finished_at": None, "ok": 0, "failed": 0,
+           "steps": [], "cabs": []}
+    links = [
+        _Info(1, "Связка WB", "wb", "ООО «Джоинс»"),
+        _Info(2, "Связка Ozon", "ozon", "ИП Прудников"),
+    ]
+    per_cab = {
+        1: {"actions": ["refresh"], "refresh_kinds": ["cards", "stock"]},
+        2: {"actions": ["recalc"]},
+    }
+
+    batch_service._prefill_plan(job, links, ["refresh", "recalc"],
+                                include_detail=False, per_cab=per_cab)
+
+    assert [c["id"] for c in job["cabs"]] == [1, 2]
+    assert [s["action"] for s in job["cabs"][0]["steps"]] == ["refresh"]
+    assert [s["action"] for s in job["cabs"][1]["steps"]] == ["recalc"]
+    kinds = [s["kind"] for s in job["cabs"][0]["steps"][0]["substeps_plan"]]
+    assert kinds == ["cards", "stock"]
