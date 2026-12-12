@@ -60,6 +60,11 @@ MASK_THRESHOLD = 0.5
 #: Маска меньше/больше этих долей кадра считается провалом сегментации.
 EMPTY_MASK_FRACTION = 0.004
 FULL_MASK_FRACTION = 0.97
+#: u2net отдаёт маску 320×320: после растягивания до 3000 px её плавный
+#: переход превращается в «дымку» шириной 10–20 px. Контрастная кривая вокруг
+#: 0.5 сужает переход до 1–3 px, а лёгкое размытие убирает ступеньки.
+EDGE_SHARPNESS = 8.0
+EDGE_FEATHER = 0.7
 
 
 class CutoutError(RuntimeError):
@@ -195,6 +200,20 @@ def _clamp_margin(margin: float) -> float:
     return min(max(value, 0.0), float(MAX_MARGIN)) / 100.0
 
 
+def _sharpen_alpha(alpha: Image.Image) -> Image.Image:
+    """Сузить мягкий переход маски и добавить лёгкое сглаживание.
+
+    Маска u2net приходит с 320×320, поэтому её край — не линия, а градиент.
+    После растягивания до размеров кадра он и даёт «размытые границы».
+    Кривая вокруг 0.5 оставляет от градиента 1–3 px, поэтому силуэт выглядит
+    чётким, но без ступенек и без жёсткого «вырезания ножницами».
+    """
+    arr = np.asarray(alpha, dtype=np.float32) / 255.0
+    arr = np.clip((arr - 0.5) * EDGE_SHARPNESS + 0.5, 0.0, 1.0)
+    sharp = Image.fromarray((arr * 255).astype(np.uint8), "L")
+    return sharp.filter(ImageFilter.GaussianBlur(EDGE_FEATHER))
+
+
 def compose_on_canvas(
     rgb: Image.Image,
     alpha: Image.Image,
@@ -216,6 +235,9 @@ def compose_on_canvas(
     if (new_w, new_h) != (width, height):
         rgb = rgb.resize((new_w, new_h), Image.LANCZOS)
         alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
+    # Переход сужается уже в масштабе канвы: до уменьшения он был бы
+    # «размазан» интерполяцией вместе с фото.
+    alpha = _sharpen_alpha(alpha)
 
     canvas = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
     canvas.paste(rgb, ((canvas_w - new_w) // 2, (canvas_h - new_h) // 2), alpha)
@@ -256,10 +278,6 @@ def cutout_image(
 
     rgb = fixed.crop(box)
     alpha = Image.fromarray((mask * 255).astype(np.uint8), "L").crop(box)
-    # Маска u2net приходит с 320×320 — при растягивании край получается рваным.
-    # Лёгкое размытие альфы даёт мягкую границу без «ореола» на белом.
-    radius = max(1.0, min(4.0, min(rgb.size) / 900.0))
-    alpha = alpha.filter(ImageFilter.GaussianBlur(radius))
     return compose_on_canvas(rgb, alpha, params, margin)
 
 

@@ -1214,7 +1214,7 @@
 
   <section id="tab-automation-crop" class="pane">
     <div class="wb-form">
-      <p class="hint">Кроп изображений: обрезка фона и вставка на белую канву. Можно загрузить файлы и/или указать артикулы (фото возьмутся с Яндекс.Диска). <b>Обрезать по краям</b> — прежний режим: рамка ищется по контрасту, поэтому фото должно быть заранее очищено по краям от резких деталей. <b>Вырезать модель</b> — нейросеть u2net находит силуэт (модель и одежду) и переносит его на белый фон с запасом: стена, пол, потолок, руки и посторонние предметы по краям отбрасываются. Первый запуск скачивает модель (~176 МБ), дальше всё работает офлайн.</p>
+      <p class="hint">Кроп изображений: обрезка фона и вставка на белую канву. Можно загрузить файлы и/или указать артикулы (фото возьмутся с Яндекс.Диска). <b>Обрезать по краям</b> — прежний режим: рамка ищется по контрасту, поэтому фото должно быть заранее очищено по краям от резких деталей. <b>Вырезать модель</b> — нейросеть u2net находит силуэт (модель и одежду) и переносит его на белый фон с запасом: стена, пол, потолок, руки и посторонние предметы по краям отбрасываются. <b>Запас, %</b> — сколько белого поля оставить с каждой стороны кадра: чем больше, тем мельче модель (6 % — почти на весь кадр, 20 % — примерно 60 % высоты). Первый запуск скачивает модель (~176 МБ), дальше всё работает офлайн.</p>
       <div class="toolbar">
         <select id="autoCropMode" title="Что делать с фоном вокруг модели">
           <option value="simple" selected>Обрезать по краям</option>
@@ -1226,7 +1226,7 @@
           <option value="Обувь без модели малыши">Обувь без модели малыши</option>
           <option value="Модель в полный рост">Модель в полный рост</option>
         </select>
-        <label id="autoCropMarginWrap" class="hidden" title="Свободное поле вокруг силуэта: % стороны канвы">Запас, % <input type="number" id="autoCropMargin" min="0" max="25" step="1" value="6" style="width:70px"></label>
+        <label id="autoCropMarginWrap" class="hidden" title="Белое поле вокруг силуэта, % стороны кадра: больше — модель мельче">Запас, % <input type="number" id="autoCropMargin" min="0" max="25" step="1" value="6" style="width:70px"> <span id="autoCropMarginInfo" style="color:#666;font-size:12px"></span></label>
         <button id="autoCropBuild" class="btn btn-primary">Скачать ZIP</button>
       </div>
       <div class="dz-row">
@@ -1496,7 +1496,7 @@
   </div>
 </div>
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=244"></script>
+  <script src="/static/app.js?v=246"></script>
   <div id="xyzDrillModal" class="xyz-modal hidden">
     <div class="xyz-modal-backdrop" id="xyzDrillBackdrop"></div>
     <div class="xyz-modal-dialog" role="dialog" aria-modal="true">

@@ -1964,5 +1964,7 @@ def test_crop_cutout_mode_ui():
     assert 'fd.append("mode", mode)' in js, "UI не отправляет режим"
     assert 'fd.append("margin"' in js, "UI не отправляет запас"
     assert "syncAutoCropMode" in js, "поле запаса не переключается по режиму"
+    assert 'id="autoCropMarginInfo"' in html, "нет подписи «сколько займёт модель»"
+    assert "updateAutoCropMarginInfo" in js, "подпись запаса не обновляется"
     assert 'initMenuSelect("autoCropMode")' in js, "селект режима не стилизован"
     assert "Вырезаю модель нейросетью" in js, "нет статуса для режима вырезания"

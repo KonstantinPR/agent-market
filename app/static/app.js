@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "244";
+const UI_VERSION = "246";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -7962,6 +7962,19 @@ function syncAutoCropMode() {
   const mode = (document.getElementById("autoCropMode") || {}).value || "simple";
   const wrap = document.getElementById("autoCropMarginWrap");
   if (wrap) wrap.classList.toggle("hidden", mode !== "cutout");
+  updateAutoCropMarginInfo();
+}
+
+// Сколько места займёт силуэт при текущем запасе: (1 − 2·m) с поправкой на
+// 2 % отступа вокруг маски, которые добавляет сервер.
+function updateAutoCropMarginInfo() {
+  const info = document.getElementById("autoCropMarginInfo");
+  if (!info) return;
+  const el = document.getElementById("autoCropMargin") || {};
+  const text = String(el.value == null ? "" : el.value).trim();
+  const raw = text === "" ? NaN : Number(text);
+  const m = isFinite(raw) ? Math.min(25, Math.max(0, raw)) : 6;
+  info.textContent = "≈ " + Math.round(((1 - 2 * m / 100) / 1.04) * 100) + " % высоты кадра";
 }
 
 // ------------------------------------------------------- обработка лиц
@@ -8611,6 +8624,8 @@ function initAutomationTabs() {
   if (cb) cb.addEventListener("click", onAutoCropBuild);
   const cmode = document.getElementById("autoCropMode");
   if (cmode) cmode.addEventListener("change", syncAutoCropMode);
+  const cmargin = document.getElementById("autoCropMargin");
+  if (cmargin) cmargin.addEventListener("input", updateAutoCropMarginInfo);
   const fr = document.getElementById("autoFaceRunFolder");
   if (fr) fr.addEventListener("click", () => onAutoFaceStart(false));
   const ff = document.getElementById("autoFaceRunFiles");

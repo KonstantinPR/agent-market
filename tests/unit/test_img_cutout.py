@@ -7,7 +7,7 @@ import zipfile
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from app.config import settings
 from app.services import img_cropper as cropper
@@ -185,6 +185,37 @@ def test_cutout_margin_shrinks_subject():
     bx0, by0, bx1, by1 = _dark_bbox(big)
     assert (bx1 - bx0) < (x1 - x0) and (by1 - by0) < (y1 - y0)
     assert _white_corners(big)
+
+
+def test_cutout_margin_is_percentage_of_canvas_side():
+    """20 % запаса = силуэт ~58 % высоты канвы, 6 % — ~85 % (плюс 2 % к bbox)."""
+    im = _img()
+    mask = _rect_mask(*im.size)
+    for margin, expected in ((6, 0.846), (20, 0.577)):
+        out = c.cutout_image(im, "Одежда по пояс", margin=margin, mask=mask)
+        _x0, y0, _x1, y1 = _dark_bbox(out)
+        ratio = (y1 - y0 + 1) / out.height
+        assert abs(ratio - expected) < 0.01, f"margin={margin}: {ratio:.3f}"
+
+
+def _ramp_mask(w, h, slope=6, left=100, right=300):
+    """Маска с плавным краем, как у u2net после растягивания с 320×320."""
+    x = np.arange(w, dtype=np.float32)
+    ramp = np.minimum(np.clip((x - left) / slope, 0, 1),
+                      np.clip((right - x) / slope, 0, 1))
+    return np.repeat(ramp[None, :], h, axis=0)
+
+
+def test_cutout_edge_is_sharp_not_smudged():
+    """Плавный край маски сужается до считанных пикселей на канве."""
+    im = Image.new("RGB", (400, 800), (255, 255, 255))
+    ImageDraw.Draw(im).rectangle((60, 100, 339, 699), fill=(20, 20, 20))
+    out = c.cutout_image(im, "Модель в полный рост", 6, mask=_ramp_mask(400, 800))
+    lum = np.asarray(out.convert("L"))
+    ys, _xs = np.nonzero(lum < 200)
+    row = lum[(ys.min() + ys.max()) // 2]
+    soft = int(((row > 40) & (row < 215)).sum())
+    assert soft <= 8, f"переход края слишком широкий: {soft} px"
 
 
 def test_cutout_margin_is_clamped():
