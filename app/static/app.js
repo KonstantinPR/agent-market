@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "246";
+const UI_VERSION = "247";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -7939,7 +7939,9 @@ async function onAutoCropBuild() {
   if (msg) {
     msg.textContent = mode === "cutout"
       ? "Вырезаю модель нейросетью… (первый запуск скачивает модель)"
-      : "Обрабатываю изображения…";
+      : mode === "center"
+        ? "Ищу силуэт от центра кадра…"
+        : "Обрабатываю изображения…";
     msg.classList.remove("error");
   }
   try {
@@ -7957,11 +7959,11 @@ async function onAutoCropBuild() {
   }
 }
 
-// Поле «запас» имеет смысл только для вырезания силуэта.
+// Поле «запас» имеет смысл только когда силуэт вырезается (u2net или от центра).
 function syncAutoCropMode() {
   const mode = (document.getElementById("autoCropMode") || {}).value || "simple";
   const wrap = document.getElementById("autoCropMarginWrap");
-  if (wrap) wrap.classList.toggle("hidden", mode !== "cutout");
+  if (wrap) wrap.classList.toggle("hidden", mode === "simple");
   updateAutoCropMarginInfo();
 }
 

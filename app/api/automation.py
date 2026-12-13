@@ -11,6 +11,7 @@ from app.api._common import *  # noqa: F401,F403
 from app.services import barcodes as barcode_service
 from app.services import body_retouch as body_service
 from app.services import face_retouch as face_service
+from app.services import img_crop_center as center_service
 from app.services import img_cropper as crop_service
 from app.services import img_cutout as cutout_service
 from app.services import img_foldering as foldering_service
@@ -316,8 +317,9 @@ async def automation_crop_build(
     margin: int = Form(cutout_service.DEFAULT_MARGIN),
 ):
     """Кроп ZIP-ом. ``mode``: ``simple`` — обрезка по краям (как раньше),
-    ``cutout`` — вырезание силуэта нейросетью u2net на белую канву."""
-    if mode not in ("simple", "cutout"):
+    ``cutout`` — вырезание силуэта нейросетью u2net, ``center`` — силуэт
+    заливкой от центра кадра (без нейросети)."""
+    if mode not in ("simple", "cutout", "center"):
         raise HTTPException(status_code=400, detail=f"Неизвестный режим кропа: {mode}")
 
     items: list[tuple[str, bytes]] = []
@@ -349,6 +351,10 @@ async def automation_crop_build(
             )
         except cutout_service.CutoutError as exc:
             raise HTTPException(status_code=503, detail=str(exc))
+    elif mode == "center":
+        buf = await run_in_threadpool(
+            center_service.center_crop_images, items, type_clothes, margin
+        )
     else:
         buf = await run_in_threadpool(crop_service.crop_images, items, type_clothes)
     return _zip_response(buf, "crop.zip")

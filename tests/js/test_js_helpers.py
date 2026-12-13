@@ -1959,6 +1959,7 @@ def test_crop_cutout_mode_ui():
     js = APP_JS.read_text(encoding="utf-8")
     assert 'id="autoCropMode"' in html, "нет выбора режима кропа"
     assert 'value="cutout"' in html, "нет варианта «вырезать модель»"
+    assert 'value="center"' in html, "нет варианта «обрезать от центра»"
     assert 'id="autoCropMargin"' in html, "нет поля запаса"
     assert 'id="autoCropMarginWrap"' in html, "нет обёртки поля запаса"
     assert 'fd.append("mode", mode)' in js, "UI не отправляет режим"
@@ -1968,3 +1969,4 @@ def test_crop_cutout_mode_ui():
     assert "updateAutoCropMarginInfo" in js, "подпись запаса не обновляется"
     assert 'initMenuSelect("autoCropMode")' in js, "селект режима не стилизован"
     assert "Вырезаю модель нейросетью" in js, "нет статуса для режима вырезания"
+    assert "Ищу силуэт от центра" in js, "нет статуса для эвристики от центра"

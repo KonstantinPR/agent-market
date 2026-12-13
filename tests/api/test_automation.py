@@ -271,6 +271,31 @@ def test_crop_build_cutout_model_missing(client, monkeypatch):
     assert "u2net" in r.json()["detail"]
 
 
+def test_crop_build_center_mode(client, monkeypatch):
+    from app.services import img_crop_center as center_service
+
+    seen = {}
+
+    def _fake(items, type_clothes, margin):
+        seen.update(count=len(items), type=type_clothes, margin=margin)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("p.JPG", b"center")
+        buf.seek(0)
+        return buf
+
+    monkeypatch.setattr(center_service, "center_crop_images", _fake)
+    r = client.post(
+        "/api/automation/crop/build",
+        data={"type_clothes": "Одежда по пояс", "mode": "center", "margin": "5"},
+        files=[("files", ("p.png", _png_bytes(), "image/png"))],
+    )
+    assert r.status_code == 200
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert z.namelist() == ["p.JPG"]
+    assert seen == {"count": 1, "type": "Одежда по пояс", "margin": 5}
+
+
 def test_crop_build_unknown_mode(client):
     r = client.post(
         "/api/automation/crop/build",
