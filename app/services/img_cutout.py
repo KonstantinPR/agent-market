@@ -52,6 +52,9 @@ MODEL_FILENAME = "u2net.onnx"
 INPUT_SIZE = 320
 #: Свободное поле вокруг силуэта на канве, % стороны канвы.
 DEFAULT_MARGIN = 6
+#: Поле сверху и снизу по умолчанию: у вертикальных кадров высота ограничивает
+#: масштаб, поэтому именно оно решает, насколько близко голова и обувь к краям.
+DEFAULT_MARGIN_Y = 5
 MAX_MARGIN = 25
 #: Нормировка входа (ImageNet), как в rembg.
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
@@ -219,13 +222,21 @@ def compose_on_canvas(
     alpha: Image.Image,
     params: crop_service.CropParams,
     margin: float = DEFAULT_MARGIN,
+    margin_y: Optional[float] = None,
 ) -> Image.Image:
-    """Вписать вырезанный силуэт в белую канву с полем ``margin`` % с каждой стороны."""
+    """Вписать вырезанный силуэт в белую канву.
+
+    ``margin`` — поле слева и справа, % стороны канвы; ``margin_y`` — поле
+    сверху и снизу (``None`` — такое же, как ``margin``). Разделять их нужно
+    потому, что у кадра «в полный рост» масштаб ограничивает высота: только
+    вертикальное поле задаёт, насколько близко голова и обувь к краям.
+    """
     canvas_w = params.white_block_width
     canvas_h = params.white_block_height
-    free = _clamp_margin(margin)
-    limit_w = max(1, int(round(canvas_w * (1.0 - 2.0 * free))))
-    limit_h = max(1, int(round(canvas_h * (1.0 - 2.0 * free))))
+    free_x = _clamp_margin(margin)
+    free_y = _clamp_margin(margin if margin_y is None else margin_y)
+    limit_w = max(1, int(round(canvas_w * (1.0 - 2.0 * free_x))))
+    limit_h = max(1, int(round(canvas_h * (1.0 - 2.0 * free_y))))
 
     width, height = rgb.size
     scale = min(limit_w / width, limit_h / height)
@@ -249,10 +260,12 @@ def cutout_image(
     type_clothes: str,
     margin: float = DEFAULT_MARGIN,
     mask: Optional[np.ndarray] = None,
+    margin_y: Optional[float] = None,
 ) -> Image.Image:
     """Вырезать силуэт и вернуть фото на белой канве категории.
 
     ``mask`` нужен тестам: без него маска считается моделью.
+    ``margin_y`` — поле сверху/снизу (по умолчанию как ``margin``).
     """
     params = crop_service.params_for(type_clothes)
     fixed = ImageOps.exif_transpose(img) or img
@@ -278,7 +291,7 @@ def cutout_image(
 
     rgb = fixed.crop(box)
     alpha = Image.fromarray((mask * 255).astype(np.uint8), "L").crop(box)
-    return compose_on_canvas(rgb, alpha, params, margin)
+    return compose_on_canvas(rgb, alpha, params, margin, margin_y)
 
 
 def _to_jpeg(img: Image.Image) -> bytes:
@@ -291,13 +304,14 @@ def cutout_images(
     items: Sequence[tuple[str, bytes]],
     type_clothes: str,
     margin: float = DEFAULT_MARGIN,
+    margin_y: Optional[float] = None,
 ) -> io.BytesIO:
     """Обработать пары ``(имя_файла, байты)`` и вернуть ZIP с JPEG-ами."""
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, data in items:
             with Image.open(io.BytesIO(data)) as im:
-                out = cutout_image(im, type_clothes, margin)
+                out = cutout_image(im, type_clothes, margin, margin_y=margin_y)
             stem = name.rsplit(".", 1)[0] if "." in name else name
             zf.writestr(f"{stem}.JPG", _to_jpeg(out))
     zbuf.seek(0)

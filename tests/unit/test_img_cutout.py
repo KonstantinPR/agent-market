@@ -198,6 +198,21 @@ def test_cutout_margin_is_percentage_of_canvas_side():
         assert abs(ratio - expected) < 0.01, f"margin={margin}: {ratio:.3f}"
 
 
+def test_cutout_vertical_margin_is_separate():
+    """Поле сверху/снизу задаётся отдельно: 0 % — модель почти вплотную к краям."""
+    im = _img()
+    mask = _rect_mask(*im.size)
+    tall = c.cutout_image(im, "Одежда по пояс", margin=25, margin_y=0, mask=mask)
+    _x0, y0, _x1, y1 = _dark_bbox(tall)
+    ratio = (y1 - y0 + 1) / tall.height
+    assert abs(ratio - 1 / 1.04) < 0.01, f"margin_y=0: {ratio:.3f}"
+    assert _white_corners(tall)
+
+    short = c.cutout_image(im, "Одежда по пояс", margin=0, margin_y=25, mask=mask)
+    _bx0, by0, _bx1, by1 = _dark_bbox(short)
+    assert (by1 - by0 + 1) / short.height < 0.55
+
+
 def _ramp_mask(w, h, slope=6, left=100, right=300):
     """Маска с плавным краем, как у u2net после растягивания с 320×320."""
     x = np.arange(w, dtype=np.float32)

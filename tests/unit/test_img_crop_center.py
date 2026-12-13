@@ -126,6 +126,14 @@ def test_center_crop_margin_is_percentage_of_canvas_side():
         assert abs(ratio - expected) < 0.01, f"margin={margin}: {ratio:.3f}"
 
 
+def test_center_crop_vertical_margin_is_separate():
+    """Вертикальный запас не зависит от бокового: 2 % → модель 96 % высоты."""
+    out = c.center_crop_image(_scene(), "Одежда по пояс", 6, 2)
+    _x0, y0, _x1, y1 = _dark_bbox(out)
+    assert abs((y1 - y0 + 1) / out.height - 0.96) < 0.01
+    assert _white_corners(out)
+
+
 def test_center_crop_keeps_foreign_object_out():
     im = _scene(extra=(520, 20, 580, 80))
     out = c.center_crop_image(im, "Одежда по пояс", 6)

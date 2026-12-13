@@ -235,8 +235,8 @@ def test_crop_build_cutout_mode(client, monkeypatch):
 
     seen = {}
 
-    def _fake(items, type_clothes, margin):
-        seen.update(count=len(items), type=type_clothes, margin=margin)
+    def _fake(items, type_clothes, margin, margin_y=None):
+        seen.update(count=len(items), type=type_clothes, margin=margin, margin_y=margin_y)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("p.JPG", b"cut")
@@ -252,7 +252,10 @@ def test_crop_build_cutout_mode(client, monkeypatch):
     assert r.status_code == 200
     z = zipfile.ZipFile(io.BytesIO(r.content))
     assert z.namelist() == ["p.JPG"]
-    assert seen == {"count": 1, "type": "Модель в полный рост", "margin": 12}
+    # Без margin_y вертикальное поле равно боковому (None -> сервис решает сам).
+    assert seen == {
+        "count": 1, "type": "Модель в полный рост", "margin": 12, "margin_y": None
+    }
 
 
 def test_crop_build_cutout_model_missing(client, monkeypatch):
@@ -276,8 +279,8 @@ def test_crop_build_center_mode(client, monkeypatch):
 
     seen = {}
 
-    def _fake(items, type_clothes, margin):
-        seen.update(count=len(items), type=type_clothes, margin=margin)
+    def _fake(items, type_clothes, margin, margin_y=None):
+        seen.update(count=len(items), type=type_clothes, margin=margin, margin_y=margin_y)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("p.JPG", b"center")
@@ -287,13 +290,16 @@ def test_crop_build_center_mode(client, monkeypatch):
     monkeypatch.setattr(center_service, "center_crop_images", _fake)
     r = client.post(
         "/api/automation/crop/build",
-        data={"type_clothes": "Одежда по пояс", "mode": "center", "margin": "5"},
+        data={"type_clothes": "Одежда по пояс", "mode": "center",
+              "margin": "5", "margin_y": "2"},
         files=[("files", ("p.png", _png_bytes(), "image/png"))],
     )
     assert r.status_code == 200
     z = zipfile.ZipFile(io.BytesIO(r.content))
     assert z.namelist() == ["p.JPG"]
-    assert seen == {"count": 1, "type": "Одежда по пояс", "margin": 5}
+    assert seen == {
+        "count": 1, "type": "Одежда по пояс", "margin": 5, "margin_y": 2
+    }
 
 
 def test_crop_build_unknown_mode(client):

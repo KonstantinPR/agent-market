@@ -11,8 +11,10 @@
 3. заливка упирается в почти белый фон — там силуэт заканчивается (голова,
    руки по бокам, ноги внизу);
 4. берём прямоугольник силуэта и вписываем его в белую канву категории с
-   запасом. Всё, что было за пределами силуэта (стена, потолок, посторонние
-   предметы), в кадр не попадает.
+   запасом: по бокам и сверху/снизу он настраивается отдельно, потому что у
+   кадра в полный рост именно вертикальный запас решает, насколько близко
+   голова и обувь к краям. Всё, что было за пределами силуэта (стена, потолок,
+   посторонние предметы), в кадр не попадает.
 
 Нейросеть (``img_cutout``) даёт более точную маску, но этот режим заметно
 быстрее (заливка вместо инференса) и не требует модели. Он же страхует, если
@@ -162,8 +164,14 @@ def center_crop_image(
     img: Image.Image,
     type_clothes: str,
     margin: float = cutout_service.DEFAULT_MARGIN,
+    margin_y: Optional[float] = None,
 ) -> Image.Image:
-    """Обрезать кадр по силуэту, найденному от центра, и вписать в канву."""
+    """Обрезать кадр по силуэту, найденному от центра, и вписать в канву.
+
+    ``margin`` — поле по бокам, ``margin_y`` — сверху/снизу (``None`` — как
+    ``margin``). Второе обычно меньше: тогда голова и обувь стоят ближе к
+    краям, а модель занимает больше кадра.
+    """
     params = crop_service.params_for(type_clothes)
     fixed = ImageOps.exif_transpose(img) or img
     if fixed.mode != "RGB":
@@ -177,7 +185,7 @@ def center_crop_image(
     rgb = fixed.crop(box)
     # Кроп прямоугольный: всё внутри рамки — это модель и её белый фон.
     alpha = Image.new("L", rgb.size, 255)
-    return cutout_service.compose_on_canvas(rgb, alpha, params, margin)
+    return cutout_service.compose_on_canvas(rgb, alpha, params, margin, margin_y)
 
 
 def _to_jpeg(img: Image.Image) -> bytes:
@@ -190,13 +198,14 @@ def center_crop_images(
     items: Sequence[tuple[str, bytes]],
     type_clothes: str,
     margin: float = cutout_service.DEFAULT_MARGIN,
+    margin_y: Optional[float] = None,
 ) -> io.BytesIO:
     """Обработать пары ``(имя_файла, байты)`` и вернуть ZIP с JPEG-ами."""
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, data in items:
             with Image.open(io.BytesIO(data)) as im:
-                out = center_crop_image(im, type_clothes, margin)
+                out = center_crop_image(im, type_clothes, margin, margin_y)
             stem = name.rsplit(".", 1)[0] if "." in name else name
             zf.writestr(f"{stem}.JPG", _to_jpeg(out))
     zbuf.seek(0)

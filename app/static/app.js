@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "247";
+const UI_VERSION = "248";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -7948,6 +7948,7 @@ async function onAutoCropBuild() {
     const fd = new FormData();
     fd.append("mode", mode);
     fd.append("margin", (document.getElementById("autoCropMargin") || {}).value || "6");
+    fd.append("margin_y", (document.getElementById("autoCropMarginY") || {}).value || "5");
     fd.append("type_clothes", (document.getElementById("autoCropType") || {}).value || "Одежда по пояс");
     fd.append("articles", (document.getElementById("autoCropArticles") || {}).value || "");
     const fileEl = document.getElementById("autoCropFiles");
@@ -7959,24 +7960,30 @@ async function onAutoCropBuild() {
   }
 }
 
-// Поле «запас» имеет смысл только когда силуэт вырезается (u2net или от центра).
+// Поля запаса имеют смысл только когда силуэт вырезается (u2net или от центра).
 function syncAutoCropMode() {
   const mode = (document.getElementById("autoCropMode") || {}).value || "simple";
+  const simple = mode === "simple";
   const wrap = document.getElementById("autoCropMarginWrap");
-  if (wrap) wrap.classList.toggle("hidden", mode === "simple");
+  if (wrap) wrap.classList.toggle("hidden", simple);
+  const wrapY = document.getElementById("autoCropMarginYWrap");
+  if (wrapY) wrapY.classList.toggle("hidden", simple);
   updateAutoCropMarginInfo();
 }
 
-// Сколько места займёт силуэт при текущем запасе: (1 − 2·m) с поправкой на
-// 2 % отступа вокруг маски, которые добавляет сервер.
+// Сколько места займёт силуэт по высоте при текущем вертикальном запасе:
+// (1 − 2·m). Запас по бокам на вертикальный кадр не влияет (высота — узкое
+// место), а u2net добавляет 2 % отступа вокруг маски — это те же 4 % в знаменателе.
 function updateAutoCropMarginInfo() {
   const info = document.getElementById("autoCropMarginInfo");
   if (!info) return;
-  const el = document.getElementById("autoCropMargin") || {};
+  const mode = (document.getElementById("autoCropMode") || {}).value || "simple";
+  const el = document.getElementById("autoCropMarginY") || {};
   const text = String(el.value == null ? "" : el.value).trim();
   const raw = text === "" ? NaN : Number(text);
-  const m = isFinite(raw) ? Math.min(25, Math.max(0, raw)) : 6;
-  info.textContent = "≈ " + Math.round(((1 - 2 * m / 100) / 1.04) * 100) + " % высоты кадра";
+  const m = isFinite(raw) ? Math.min(25, Math.max(0, raw)) : 5;
+  const pad = mode === "cutout" ? 1.04 : 1;
+  info.textContent = "≈ " + Math.round(((1 - 2 * m / 100) / pad) * 100) + " % высоты кадра";
 }
 
 // ------------------------------------------------------- обработка лиц
@@ -8628,6 +8635,8 @@ function initAutomationTabs() {
   if (cmode) cmode.addEventListener("change", syncAutoCropMode);
   const cmargin = document.getElementById("autoCropMargin");
   if (cmargin) cmargin.addEventListener("input", updateAutoCropMarginInfo);
+  const cmarginY = document.getElementById("autoCropMarginY");
+  if (cmarginY) cmarginY.addEventListener("input", updateAutoCropMarginInfo);
   const fr = document.getElementById("autoFaceRunFolder");
   if (fr) fr.addEventListener("click", () => onAutoFaceStart(false));
   const ff = document.getElementById("autoFaceRunFiles");

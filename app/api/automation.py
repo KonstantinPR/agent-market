@@ -315,10 +315,16 @@ async def automation_crop_build(
     articles: str = Form(""),
     mode: str = Form("simple"),
     margin: int = Form(cutout_service.DEFAULT_MARGIN),
+    margin_y: Optional[int] = Form(None),
 ):
     """Кроп ZIP-ом. ``mode``: ``simple`` — обрезка по краям (как раньше),
     ``cutout`` — вырезание силуэта нейросетью u2net, ``center`` — силуэт
-    заливкой от центра кадра (без нейросети)."""
+    заливкой от центра кадра (без нейросети).
+
+    ``margin`` — белое поле по бокам, ``margin_y`` — сверху и снизу, % стороны
+    канвы. Без ``margin_y`` вертикальное поле равно ``margin`` (старое
+    поведение).
+    """
     if mode not in ("simple", "cutout", "center"):
         raise HTTPException(status_code=400, detail=f"Неизвестный режим кропа: {mode}")
 
@@ -347,13 +353,13 @@ async def automation_crop_build(
     if mode == "cutout":
         try:
             buf = await run_in_threadpool(
-                cutout_service.cutout_images, items, type_clothes, margin
+                cutout_service.cutout_images, items, type_clothes, margin, margin_y
             )
         except cutout_service.CutoutError as exc:
             raise HTTPException(status_code=503, detail=str(exc))
     elif mode == "center":
         buf = await run_in_threadpool(
-            center_service.center_crop_images, items, type_clothes, margin
+            center_service.center_crop_images, items, type_clothes, margin, margin_y
         )
     else:
         buf = await run_in_threadpool(crop_service.crop_images, items, type_clothes)
