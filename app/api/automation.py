@@ -16,6 +16,7 @@ from app.services import img_cropper as crop_service
 from app.services import img_cutout as cutout_service
 from app.services import img_foldering as foldering_service
 from app.services import names_multiply as names_service
+from app.services import photo_rename as rename_service
 
 router = APIRouter()
 
@@ -303,6 +304,63 @@ async def automation_names_download(
         media_type="text/plain; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="names.txt"'},
     )
+
+
+# ------------------------------------------------- переименование фото по именам
+
+
+async def _rename_names(
+    articles: str, upfile, multiply: int, start_from: int, upper: bool,
+) -> list[str]:
+    """Имена для переименования — ровно те, что показывает генератор."""
+    arts, _nm = await _load_inputs(articles, upfile)
+    if not arts:
+        raise HTTPException(status_code=400, detail="Не переданы артикулы")
+    if multiply < 1:
+        raise HTTPException(status_code=400, detail="«Сколько» должно быть ≥ 1")
+    return names_service.names_multiply(arts, multiply, start_from, upper=upper)
+
+
+@router.post("/automation/names/rename/preview")
+async def automation_names_rename_preview(
+    folder: str = Form(""),
+    articles: str = Form(""),
+    file: UploadFile = File(None),
+    multiply: int = Form(1),
+    start_from: int = Form(1),
+    upper: bool = Form(True),
+):
+    """План «было → станет» без изменений на диске.
+
+    Папка верхнего уровня, фото в естественной сортировке имён, имена из
+    генератора 1:1, расширение — родное. Расхождение количества, конфликты и
+    запрещённые имена дают ``can_apply: false`` и список сообщений.
+    """
+    names = await _rename_names(articles, file, multiply, start_from, upper)
+    plan = await run_in_threadpool(rename_service.build_plan, folder, names)
+    plan["messages"] = rename_service.plan_messages(plan)
+    return plan
+
+
+@router.post("/automation/names/rename/apply")
+async def automation_names_rename_apply(
+    folder: str = Form(""),
+    articles: str = Form(""),
+    file: UploadFile = File(None),
+    multiply: int = Form(1),
+    start_from: int = Form(1),
+    upper: bool = Form(True),
+):
+    """Переименовать фото. План пересчитывается на сервере — проверки не обойти."""
+    names = await _rename_names(articles, file, multiply, start_from, upper)
+    result = await run_in_threadpool(rename_service.apply_plan, folder, names)
+    return result
+
+
+@router.post("/automation/names/rename/undo")
+def automation_names_rename_undo(folder: str = Form("")):
+    """Вернуть имена из последнего журнала этой папки."""
+    return rename_service.undo(folder)
 
 
 # ------------------------------------------------------------------ кроп

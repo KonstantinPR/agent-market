@@ -135,6 +135,9 @@ POST /api/automation/foldering/build
 POST /api/automation/foldering/preview
 POST /api/automation/names/download
 POST /api/automation/names/multiply
+POST /api/automation/names/rename/apply
+POST /api/automation/names/rename/preview
+POST /api/automation/names/rename/undo
 POST /api/batch/preview
 POST /api/batch/run
 POST /api/cabinet/main

@@ -1210,6 +1210,17 @@
       </div>
     </div>
     <div class="table-wrap" id="autoNamesBox"></div>
+    <div class="wb-form" style="margin-top:18px">
+      <p class="hint"><b>Переименовать фото в папке.</b> Фото верхнего уровня сопоставляются с именами из генератора один к одному в порядке имени файла (как в Проводнике: <code>NO8B2150</code>, <code>NO8B2160</code>). Расширение остаётся родным: <code>photo.jpeg</code> → <code>ART-1.jpeg</code>. Если фото и имён разное количество — файлы не трогаются, показывается отчёт. Перед переименованием проверьте таблицу «Было → Станет»: подпапки и не-картинки не затрагиваются, «Отменить последнее» возвращает имена по журналу.</p>
+      <div class="toolbar">
+        <input id="autoNamesFolder" type="text" placeholder="Папка с фото (например I:\PSD\...)" style="flex:1;min-width:280px">
+        <button id="autoNamesCheck" class="btn">Проверить</button>
+        <button id="autoNamesRename" class="btn btn-primary" disabled title="Сначала «Проверить»: переименование идёт только при совпадении количества и без конфликтов">Переименовать</button>
+        <button id="autoNamesUndo" class="btn" disabled title="Вернуть имена из последнего журнала этой папки">Отменить последнее</button>
+      </div>
+      <div id="autoRenameReport" class="batch-hint"></div>
+    </div>
+    <div class="table-wrap" id="autoRenameBox"></div>
   </section>
 
   <section id="tab-automation-crop" class="pane">
@@ -1498,7 +1509,7 @@
   </div>
 </div>
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=248"></script>
+  <script src="/static/app.js?v=249"></script>
   <div id="xyzDrillModal" class="xyz-modal hidden">
     <div class="xyz-modal-backdrop" id="xyzDrillBackdrop"></div>
     <div class="xyz-modal-dialog" role="dialog" aria-modal="true">

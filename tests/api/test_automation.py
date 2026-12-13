@@ -108,6 +108,82 @@ def test_names_download_upper_false(client):
     assert "wlp-117-1.JPG" in r.text
 
 
+# --------------------------------------- переименование фото в папке (T-113)
+
+
+@pytest.fixture
+def journal_path(tmp_path, monkeypatch):
+    from app.services import photo_rename as rename_service
+
+    path = tmp_path / "rename_journal.json"
+    monkeypatch.setattr(rename_service, "JOURNAL_PATH", path)
+    return path
+
+
+def _photos_folder(tmp_path):
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    (folder / "IMG_2.JPG").write_bytes(b"two")
+    (folder / "IMG_10.JPG").write_bytes(b"ten")
+    return folder
+
+
+def test_rename_preview(client, tmp_path, journal_path):
+    folder = _photos_folder(tmp_path)
+    r = client.post("/api/automation/names/rename/preview",
+                    data={"folder": str(folder), "articles": "A", "multiply": "2"})
+    assert r.status_code == 200
+    plan = r.json()
+    assert plan["photos_count"] == 2 and plan["names_count"] == 2
+    assert [p["from"] for p in plan["pairs"]] == ["IMG_2.JPG", "IMG_10.JPG"]
+    assert [p["to"] for p in plan["pairs"]] == ["A-1.JPG", "A-2.JPG"]
+    assert plan["can_apply"] is True
+    assert plan["messages"] == []
+
+
+def test_rename_preview_reports_count_mismatch(client, tmp_path, journal_path):
+    folder = _photos_folder(tmp_path)
+    r = client.post("/api/automation/names/rename/preview",
+                    data={"folder": str(folder), "articles": "A", "multiply": "1"})
+    plan = r.json()
+    assert plan["can_apply"] is False
+    assert plan["extra_photos"] == ["IMG_10.JPG"]
+    assert any("Фото больше" in m for m in plan["messages"])
+    assert (folder / "IMG_2.JPG").exists()
+
+
+def test_rename_apply_and_undo(client, tmp_path, journal_path):
+    folder = _photos_folder(tmp_path)
+    data = {"folder": str(folder), "articles": "A", "multiply": "2"}
+    r = client.post("/api/automation/names/rename/apply", data=data)
+    assert r.status_code == 200
+    res = r.json()
+    assert res["ok"] is True and res["renamed"] == 2
+    assert (folder / "A-1.JPG").read_bytes() == b"two"
+    assert (folder / "A-2.JPG").read_bytes() == b"ten"
+
+    r = client.post("/api/automation/names/rename/undo", data={"folder": str(folder)})
+    assert r.status_code == 200
+    assert r.json()["ok"] is True and r.json()["restored"] == 2
+    assert (folder / "IMG_2.JPG").exists() and (folder / "IMG_10.JPG").exists()
+
+
+def test_rename_apply_refuses_without_articles(client, tmp_path, journal_path):
+    folder = _photos_folder(tmp_path)
+    r = client.post("/api/automation/names/rename/apply",
+                    data={"folder": str(folder), "articles": ""})
+    assert r.status_code == 400
+
+
+def test_rename_apply_refuses_on_mismatch(client, tmp_path, journal_path):
+    folder = _photos_folder(tmp_path)
+    r = client.post("/api/automation/names/rename/apply",
+                    data={"folder": str(folder), "articles": "A", "multiply": "1"})
+    res = r.json()
+    assert res["ok"] is False and res["renamed"] == 0
+    assert (folder / "IMG_2.JPG").exists()
+
+
 def test_template_xlsx(client):
     r = client.get("/api/automation/template")
     assert r.status_code == 200

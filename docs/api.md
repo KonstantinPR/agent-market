@@ -2,14 +2,14 @@
 
 <!-- Сгенерировано: python scripts/gen_api_map.py -- не редактировать руками. -->
 
-Всего эндпоинтов `/api/*`: **194**, групп: **33**. Источник — реестр роутов FastAPI (`app.main:app`), поэтому список всегда совпадает с кодом.
+Всего эндпоинтов `/api/*`: **208**, групп: **34**. Источник — реестр роутов FastAPI (`app.main:app`), поэтому список всегда совпадает с кодом.
 
 Общий префикс и общие `Depends` заданы в `app/api/__init__.py`. Все ответы — JSON или файл (`StreamingResponse`/`FileResponse`); `response_model` сейчас почти не используется — схему смотреть в теле хендлера.
 
 ## Содержание
 
-- [automation](#automation) — 25 шт.
-- [batch](#batch) — 7 шт.
+- [automation](#automation) — 28 шт.
+- [batch](#batch) — 9 шт.
 - [cabinet](#cabinet) — 8 шт.
 - [cabinets](#cabinets) — 1 шт.
 - [cards](#cards) — 1 шт.
@@ -20,9 +20,9 @@
 - [import](#import) — 4 шт.
 - [margin](#margin) — 4 шт.
 - [ozon](#ozon) — 16 шт.
-- [packing](#packing) — 5 шт.
+- [packing](#packing) — 7 шт.
 - [prices](#prices) — 1 шт.
-- [pricing](#pricing) — 9 шт.
+- [pricing](#pricing) — 10 шт.
 - [pricing-ozon](#pricing-ozon) — 5 шт.
 - [products](#products) — 6 шт.
 - [progress](#progress) — 1 шт.
@@ -33,6 +33,7 @@
 - [replenish](#replenish) — 2 шт.
 - [sales](#sales) — 1 шт.
 - [settings](#settings) — 5 шт.
+- [spec-transfer](#spec-transfer) — 6 шт.
 - [stocks](#stocks) — 1 шт.
 - [storage-cost](#storage-cost) — 1 шт.
 - [sync](#sync) — 1 шт.
@@ -55,7 +56,7 @@
 | GET | `/api/automation/body/state/{job_id}` | `automation_body_state` |  |
 | POST | `/api/automation/body/stop/{job_id}` | `automation_body_stop` |  |
 | GET | `/api/automation/body/zip/{job_id}` | `automation_body_zip` |  |
-| POST | `/api/automation/crop/build` | `automation_crop_build` |  |
+| POST | `/api/automation/crop/build` | `automation_crop_build` | Кроп ZIP-ом. ``mode``: ``simple`` — обрезка по краям (как раньше), |
 | POST | `/api/automation/face/etalons` | `automation_face_etalon_add` | Готовит свой эталон из загруженного фото (``etalon_prep.py``). |
 | DELETE | `/api/automation/face/etalons/{etalon_id}` | `automation_face_etalon_delete` | Удаляет свой эталон (встроенные неудаляемы). |
 | POST | `/api/automation/face/open/{job_id}` | `automation_face_open` | Открыть папку с результатом (режим «папка с исходниками»). |
@@ -70,6 +71,9 @@
 | POST | `/api/automation/foldering/preview` | `automation_foldering_preview` |  |
 | POST | `/api/automation/names/download` | `automation_names_download` |  |
 | POST | `/api/automation/names/multiply` | `automation_names_multiply` |  |
+| POST | `/api/automation/names/rename/apply` | `automation_names_rename_apply` | Переименовать фото. План пересчитывается на сервере — проверки не обойти. |
+| POST | `/api/automation/names/rename/preview` | `automation_names_rename_preview` | План «было → станет» без изменений на диске. |
+| POST | `/api/automation/names/rename/undo` | `automation_names_rename_undo` | Вернуть имена из последнего журнала этой папки. |
 | GET | `/api/automation/template` | `automation_template` | Excel-шаблон списка артикулов (Артикул + nm_id) с примерами строк. |
 
 ## batch
@@ -80,9 +84,11 @@
 | GET | `/api/batch/actions` | `api_batch_actions` | Реестр массовых действий для меню (порядок, подписи, необратимость). |
 | GET | `/api/batch/history` | `api_batch_history` | Последние прогоны «Массовых действий»: сводка для строки «Последняя загрузка». |
 | POST | `/api/batch/preview` | `api_batch_preview` | Предпросмотр: сколько изменений уйдёт по каждой связке (без записи). |
+| POST | `/api/batch/retry-failed` | `api_batch_retry_failed_last` | Dogruzka by latest batch run with failures. |
 | POST | `/api/batch/run` | `api_batch_run` | Запускает массовый прогон. Коррекция цен требует confirmed=true. |
 | GET | `/api/batch/{job_id}` | `api_batch_state` |  |
 | GET | `/api/batch/{job_id}/minpromo/{cab_id}` | `api_batch_minpromo` | Скачать сгенерированный шаблон мин. цены автоакций по связке прогона. |
+| POST | `/api/batch/{job_id}/retry-failed` | `api_batch_retry_failed` | Dogruzka: rerun only failed steps of this batch run. |
 
 ## cabinet
 
@@ -202,7 +208,9 @@
 |---|---|---|---|
 | POST | `/api/packing/commit` | `api_packing_commit` |  |
 | GET | `/api/packing/draft` | `api_packing_draft` |  |
+| POST | `/api/packing/export` | `api_packing_export` | Скачать текущий черновик в Excel без списания остатков. |
 | GET | `/api/packing/history` | `api_packing_history` |  |
+| POST | `/api/packing/to-disk` | `api_packing_to_disk` | Сохранить текущий черновик упаковочного листа в папку аналитики (диск/Google Drive). |
 | GET | `/api/packing/{packing_id}` | `api_packing_get` |  |
 | POST | `/api/packing/{packing_id}/revert` | `api_packing_revert` |  |
 
@@ -217,10 +225,10 @@
 | Метод | Путь | Функция | Описание |
 |---|---|---|---|
 | POST | `/api/pricing/apply` | `pricing_apply` | Применяет скидки через WB API upload/task и пишет журнал price_changes. |
+| GET | `/api/pricing/apply-history` | `pricing_apply_history` | T-101: снимки последних применений автопилота (история изменений). |
 | POST | `/api/pricing/apply-min` | `pricing_apply_min` | Минимальные (break-even) цены в WB: где цена ниже пола, ставим пол/скидку 0%. |
 | GET | `/api/pricing/defaults` | `pricing_defaults` |  |
 | POST | `/api/pricing/export` | `pricing_export` | Рекомендации автопилота в Excel. Изменения в WB API НЕ вносятся. |
-| GET | `/api/pricing/apply-history` | `pricing_apply_history` | Снимки последних применений автопилота (история изменений, T-101). |
 | GET | `/api/pricing/history` | `pricing_history` | Журнал решений автопилота (последние события). |
 | GET | `/api/pricing/last-apply` | `pricing_last_apply` | Последнее применение автопилота по активной связке (плашка + зелёная строка). |
 | POST | `/api/pricing/minpromo-export` | `pricing_minpromo_export` | Файл «Минимальные цены и блокировки для автоакций» WB (.xlsx). |
@@ -309,6 +317,17 @@
 | PUT | `/api/settings/storage/company/{company_id}` | `api_storage_company_dir` | Подпапка аналитики фирмы внутри корня (companies.analytics_dir). |
 | POST | `/api/settings/storage/products-sync` | `api_storage_products_sync` | T-82: обновить каталог (себестоимость/ценность) из products.xlsx. |
 | DELETE | `/api/settings/storage/{key}` | `api_storage_settings_reset` | Сбросить настройку к дефолту: photos_root, analytics_root, products_file, reports_folder или links. |
+
+## spec-transfer
+
+| Метод | Путь | Функция | Описание |
+|---|---|---|---|
+| POST | `/api/spec-transfer/build` | `api_spec_transfer_build` | Заполнить шаблон и сохранить результат рядом с ним. |
+| GET | `/api/spec-transfer/download` | `api_spec_transfer_download` | Скачать заполненный шаблон или отчёт. |
+| GET | `/api/spec-transfer/folders` | `api_spec_transfer_folders` | Подпапки и xlsx-файлы — для выбора папки в интерфейсе. |
+| POST | `/api/spec-transfer/preview` | `api_spec_transfer_preview` | Показать, что будет записано, ничего не записывая. |
+| GET | `/api/spec-transfer/profiles` | `api_spec_transfer_profiles` | Доступные алгоритмы переноса (v1 — «Джинсы»). |
+| POST | `/api/spec-transfer/scan` | `api_spec_transfer_scan` | Найти шаблон и спецификацию в папке, проверить совместимость. |
 
 ## stocks
 

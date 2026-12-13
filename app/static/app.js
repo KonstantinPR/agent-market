@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "248";
+const UI_VERSION = "249";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -224,6 +224,7 @@ const LS_KEYS = {
   "whShipCollapse": "«Отправки»: сводка свёрнута по артикулам (1) или в разрезе артикул+размер (0)",
   "agent-fold-num": "«Фото для маркетплейса»: как менять номера фото (JSON: mode/swapN/pairs)",
   "agent-spec-tr-folder": "«Перенос спецификации»: последняя папка внутри корня спецификаций",
+  "renamePhotosFolder": "«Размножить имена»: последняя папка с фото для переименования",
 };
 // «Вид таблицы»: storageKey каждой вкладки из registerColView (плюс "_<mode>"
 // у режимных, например wbDetailCols_rows) — видимость, порядок, закрепление
@@ -7261,6 +7262,13 @@ async function renderAutomationFoldering() {
 async function renderAutomationNames() {
   const box = document.getElementById("autoNamesBox");
   if (box) box.innerHTML = "";
+  const rbox = document.getElementById("autoRenameBox");
+  if (rbox) rbox.innerHTML = "";
+  const rrep = document.getElementById("autoRenameReport");
+  if (rrep) rrep.innerHTML = "";
+  _renameSetButtons(false, false);
+  const folder = document.getElementById("autoNamesFolder");
+  if (folder && !folder.value) folder.value = localStorage.getItem("renamePhotosFolder") || "";
 }
 
 async function renderAutomationCrop() { /* форма статична */ }
@@ -7931,6 +7939,146 @@ async function onAutoNamesDownload() {
     if (msg) { msg.textContent = "Ошибка: " + err.message; msg.classList.add("error"); }
   }
 }
+
+// --------------------------------- переименование фото в папке (T-113)
+// План и проверки живут на сервере: preview ничего не меняет, apply
+// пересчитывает план заново и отказывается, если фото и имена не сходятся.
+let _renameCanApply = false;
+
+function _renameFormData() {
+  const fd = _autoNamesFormData();
+  const folderEl = document.getElementById("autoNamesFolder");
+  const folder = ((folderEl || {}).value || "").trim();
+  if (folder) localStorage.setItem("renamePhotosFolder", folder);
+  fd.append("folder", folder);
+  return fd;
+}
+
+function _renameMsgs(msgs) {
+  return (msgs || []).map((m) => '<div class="fold-skip">' + escapeHtml(m) + "</div>").join("");
+}
+
+function _renderRenamePlan(plan) {
+  const report = document.getElementById("autoRenameReport");
+  const box = document.getElementById("autoRenameBox");
+  if (!report || !box) return;
+  const pairs = plan.pairs || [];
+  const msgs = plan.messages || [];
+  const changed = pairs.filter((p) => p.changed).length;
+
+  let head = "Фото: " + fmt(plan.photos_count || 0) + ", имён: " + fmt(plan.names_count || 0);
+  if (pairs.length) head += ", к переименованию: " + fmt(changed);
+  if (plan.unchanged) head += ", без изменений: " + fmt(plan.unchanged);
+  if (plan.skipped_files) head += ", пропущено файлов: " + fmt(plan.skipped_files);
+  if (plan.subfolders) head += ", подпапок: " + fmt(plan.subfolders);
+  if (plan.already_renamed) head += ". Файлы уже носят эти имена — изменений нет";
+  report.innerHTML = escapeHtml(head) + _renameMsgs(msgs);
+
+  if (!pairs.length) { box.innerHTML = ""; return; }
+  let html = '<table><thead><tr><th style="width:45%">Было</th><th style="width:45%">Станет</th>'
+    + '<th title="Останется ли файл на месте">Изменение</th></tr></thead><tbody>';
+  const limit = 500;
+  for (const p of pairs.slice(0, limit)) {
+    html += "<tr><td>" + escapeHtml(p.from) + "</td><td>" + escapeHtml(p.to) + "</td><td>"
+      + (p.changed ? "переименуется" : '<span class="fold-src">без изменений</span>') + "</td></tr>";
+  }
+  html += "</tbody></table>";
+  if (pairs.length > limit) {
+    html += '<p class="hint">Показаны первые ' + fmt(limit) + " из " + fmt(pairs.length) + " строк.</p>";
+  }
+  box.innerHTML = html;
+}
+
+function _renameSetButtons(canApply, canUndo) {
+  _renameCanApply = !!canApply;
+  const b = document.getElementById("autoNamesRename");
+  if (b) b.disabled = !canApply;
+  const u = document.getElementById("autoNamesUndo");
+  if (u) u.disabled = !canUndo;
+}
+
+async function onAutoNamesCheck() {
+  const msg = statusEl();
+  if (msg) { msg.textContent = "Проверяю папку…"; msg.classList.remove("error"); }
+  _renameSetButtons(false, false);
+  try {
+    const plan = await _autoPostJson("/api/automation/names/rename/preview", _renameFormData());
+    _renderRenamePlan(plan);
+    _renameSetButtons(plan.can_apply, plan.can_undo);
+    if (msg) {
+      if (plan.can_apply) {
+        msg.textContent = "Готово к переименованию: " + fmt((plan.pairs || []).filter((p) => p.changed).length);
+        msg.classList.remove("error");
+      } else {
+        msg.textContent = (plan.messages || [])[0] || "Переименование невозможно";
+        msg.classList.add("error");
+      }
+    }
+  } catch (err) {
+    if (msg) { msg.textContent = "Ошибка: " + err.message; msg.classList.add("error"); }
+    const box = document.getElementById("autoRenameBox");
+    if (box) box.innerHTML = "";
+    _renameSetButtons(false, false);
+  }
+}
+
+async function onAutoNamesRename() {
+  const msg = statusEl();
+  if (!_renameCanApply) {
+    if (msg) { msg.textContent = "Сначала «Проверить»: есть расхождения или конфликты"; msg.classList.add("error"); }
+    return;
+  }
+  const folder = ((document.getElementById("autoNamesFolder") || {}).value || "").trim();
+  if (!window.confirm("Переименовать фото в папке?\n" + folder + "\n\nОтменить можно кнопкой «Отменить последнее».")) return;
+  if (msg) { msg.textContent = "Переименовываю…"; msg.classList.remove("error"); }
+  _renameSetButtons(false, false);
+  try {
+    const res = await _autoPostJson("/api/automation/names/rename/apply", _renameFormData());
+    if (!res.ok) {
+      if (msg) { msg.textContent = "Не переименовано: " + ((res.errors || [])[0] || ""); msg.classList.add("error"); }
+    } else {
+      if (msg) { msg.textContent = "Переименовано фото: " + fmt(res.renamed); msg.classList.remove("error"); }
+    }
+    const plan = await _autoPostJson("/api/automation/names/rename/preview", _renameFormData());
+    _renderRenamePlan(plan);
+    _renameSetButtons(plan.can_apply, plan.can_undo || (res.ok && plan.already_renamed));
+    if (res.ok) {
+      const report = document.getElementById("autoRenameReport");
+      if (report) {
+        report.innerHTML = '<div>Переименовано: ' + fmt(res.renamed) + "</div>"
+          + (res.journal_saved ? "" : '<div class="fold-skip">Журнал отмены не сохранён (нет доступа к data/rename)</div>');
+      }
+    }
+  } catch (err) {
+    if (msg) { msg.textContent = "Ошибка: " + err.message; msg.classList.add("error"); }
+    _renameSetButtons(false, false);
+  }
+}
+
+async function onAutoNamesUndo() {
+  const msg = statusEl();
+  const folder = ((document.getElementById("autoNamesFolder") || {}).value || "").trim();
+  if (!window.confirm("Вернуть прежние имена в папке?\n" + folder)) return;
+  if (msg) { msg.textContent = "Возвращаю имена…"; msg.classList.remove("error"); }
+  _renameSetButtons(false, false);
+  try {
+    const fd = new FormData();
+    fd.append("folder", folder);
+    const res = await _autoPostJson("/api/automation/names/rename/undo", fd);
+    if (res.ok) {
+      if (msg) { msg.textContent = "Возвращено имён: " + fmt(res.restored); msg.classList.remove("error"); }
+    } else {
+      if (msg) { msg.textContent = "Не отменено: " + ((res.errors || [])[0] || ""); msg.classList.add("error"); }
+    }
+    const plan = await _autoPostJson("/api/automation/names/rename/preview", _renameFormData());
+    _renderRenamePlan(plan);
+    _renameSetButtons(plan.can_apply, plan.can_undo);
+  } catch (err) {
+    if (msg) { msg.textContent = "Ошибка: " + err.message; msg.classList.add("error"); }
+    _renameSetButtons(false, false);
+  }
+}
+
 
 async function onAutoCropBuild() {
   const msg = statusEl();
@@ -8629,6 +8777,12 @@ function initAutomationTabs() {
   if (nb) nb.addEventListener("click", onAutoNamesBuild);
   const nd = document.getElementById("autoNamesDownload");
   if (nd) nd.addEventListener("click", onAutoNamesDownload);
+  const nchk = document.getElementById("autoNamesCheck");
+  if (nchk) nchk.addEventListener("click", onAutoNamesCheck);
+  const nren = document.getElementById("autoNamesRename");
+  if (nren) nren.addEventListener("click", onAutoNamesRename);
+  const nundo = document.getElementById("autoNamesUndo");
+  if (nundo) nundo.addEventListener("click", onAutoNamesUndo);
   const cb = document.getElementById("autoCropBuild");
   if (cb) cb.addEventListener("click", onAutoCropBuild);
   const cmode = document.getElementById("autoCropMode");

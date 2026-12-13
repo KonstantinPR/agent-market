@@ -34,30 +34,30 @@ FastAPI router — app/api/  (пакет: роутеры по группам, о
 <!-- BEGIN:file-stats -->
 | Файл | Строк | Роль |
 |---|---|---|
-| `app/static/app.js` | 15000 | весь фронтенд (вкладки, таблицы, fetch к /api) |
-| `app/api/ (21 файлов)` | 7285 | пакет HTTP-эндпоинтов: роутеры по группам + общий багаж `_common.py` |
-| `app/static/columns.json` | 6929 | единый источник колонок: панель, подписи, Excel-словари |
-| `app/services/pricing.py` | 4079 | автопилот цен: R1–R11, R16/R18/R19, расчёт скидок |
-| `app/services/sync.py` | 2753 | запись выгрузок WB/Ozon в БД |
-| `app/static/style.css` | 2029 | стили (панели «Вид таблицы», тулбары, таблицы) |
-| `tests/api/test_endpoints.py` | 1884 | HTTP-эндпоинты через TestClient |
-| `tests/js/test_js_helpers.py` | 1678 | проверка app.js через Node `vm` |
+| `app/static/app.js` | 16407 | весь фронтенд (вкладки, таблицы, fetch к /api) |
+| `app/api/ (22 файлов)` | 7648 | пакет HTTP-эндпоинтов: роутеры по группам + общий багаж `_common.py` |
+| `app/static/columns.json` | 7352 | единый источник колонок: панель, подписи, Excel-словари |
+| `app/services/pricing.py` | 4375 | автопилот цен: R1–R11, R16/R18/R19, расчёт скидок |
+| `app/services/sync.py` | 2768 | запись выгрузок WB/Ozon в БД |
+| `app/static/style.css` | 2066 | стили (панели «Вид таблицы», тулбары, таблицы) |
+| `tests/js/test_js_helpers.py` | 1996 | проверка app.js через Node `vm` |
+| `tests/api/test_endpoints.py` | 1896 | HTTP-эндпоинты через TestClient |
+| `app/static/index.html` | 1558 | разметка: навигация `data-tab` + секции `tab-*` |
 | `app/services/replenish.py` | 1543 | подсортировка WB, план дефицита, скорость продаж |
-| `app/static/index.html` | 1487 | разметка: навигация `data-tab` + секции `tab-*` |
-| `app/services/refresh.py` | 1486 | `pull_*`-функции, фоновые задания, «Обновить WB/Ozon» |
+| `app/services/refresh.py` | 1505 | `pull_*`-функции, фоновые задания, «Обновить WB/Ozon» |
 | `app/services/margin.py` | 1282 | маржинальность по детализациям, группировка артикулоразмеров |
 | `tests/unit/test_margin.py` | 1276 | юнит-тесты маржинальности |
 | `app/providers/wb.py` | 1172 | HTTP к Wildberries |
 | `app/providers/ozon.py` | 1039 | HTTP к Ozon |
-| `app/models.py` | 933 | SQLAlchemy-модели (схема БД) |
+| `app/models.py` | 934 | SQLAlchemy-модели (схема БД) |
 | `app/services/pdf_demand.py` | 746 | PDF «Потребность в товаре» |
 | `app/services/warehouse.py` | 729 | складские документы (приход/отгрузка, обороты) |
+| `app/services/dashboard.py` | 727 | сводные панели дашборда |
 | `app/services/tickets.py` | 678 | реестр тикетов `TICKETS.md` (create/validate/report) |
-| `app/services/dashboard.py` | 642 | сводные панели дашборда |
-| `app/services/storage_settings.py` | 520 | пути хранилищ и ссылки проекта (`app_settings`) |
+| `app/services/storage_settings.py` | 529 | пути хранилищ и ссылки проекта (`app_settings`) |
 | `app/services/ozon_article.py` | 368 | резолвер артикула/размера Ozon (`base_article`) |
 | `app/services/photos.py` | 251 | индекс фото на диске, выбор папки, fallback по префиксу |
-| `app/database.py` | 240 | engine/session PostgreSQL |
+| `app/database.py` | 242 | engine/session PostgreSQL |
 | `scripts/load_sample.py` | 216 | демо-данные |
 | `app/services/base_price.py` | 178 | рекомендуемая (базовая) цена |
 | `scripts/init_db.py` | 150 | создание схемы + идемпотентные ALTER |
@@ -69,8 +69,8 @@ FastAPI router — app/api/  (пакет: роутеры по группам, о
 | `app/services/common.py` | 104 | общие хелперы (wildcard-фильтр `like_*`, окна) |
 | `app/main.py` | 102 | сборка FastAPI-приложения, `/`, статика |
 | `app/providers/errors.py` | 100 | нормализованные ошибки апстримов |
-| `app/config.py` | 82 | `Settings`, читается из `.env` |
-| `app/services/excel_io.py` | 73 | чтение/запись Excel |
+| `app/config.py` | 86 | `Settings`, читается из `.env` |
+| `app/services/excel_io.py` | 80 | чтение/запись Excel |
 | `app/services/columns.py` | 42 | loader columns.json (`export_cols` для Python) |
 | `app/providers/base.py` | 33 | базовый провайдер |
 | `app/providers/factory.py` | 22 | точка подмены провайдеров в тестах |

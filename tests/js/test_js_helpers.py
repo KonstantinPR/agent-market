@@ -1974,3 +1974,23 @@ def test_crop_cutout_mode_ui():
     assert 'initMenuSelect("autoCropMode")' in js, "селект режима не стилизован"
     assert "Вырезаю модель нейросетью" in js, "нет статуса для режима вырезания"
     assert "Ищу силуэт от центра" in js, "нет статуса для эвристики от центра"
+
+
+def test_names_rename_ui():
+    """«Размножить имена»: переименование фото в папке (T-113)."""
+    html = APP_JS.with_name("index.html").read_text(encoding="utf-8")
+    js = APP_JS.read_text(encoding="utf-8")
+    assert 'id="autoNamesFolder"' in html, "нет поля папки с фото"
+    assert 'id="autoNamesCheck"' in html, "нет кнопки «Проверить»"
+    assert 'id="autoNamesRename"' in html, "нет кнопки «Переименовать»"
+    assert 'id="autoNamesUndo"' in html, "нет кнопки «Отменить последнее»"
+    assert 'id="autoRenameBox"' in html, "нет таблицы «было → станет»"
+    assert 'id="autoRenameReport"' in html, "нет строки отчёта"
+    assert 'disabled title="Сначала «Проверить»' in html, (
+        "переименование должно быть выключено до проверки")
+    assert "/api/automation/names/rename/preview" in js, "UI не проверяет папку"
+    assert "/api/automation/names/rename/apply" in js, "UI не переименовывает"
+    assert "/api/automation/names/rename/undo" in js, "UI не отменяет"
+    assert '"renamePhotosFolder"' in js, "папка не запоминается"
+    assert "window.confirm(" in js, "нет подтверждения переименования"
+    assert "Было" in js and "Станет" in js, "нет колонок предпросмотра"

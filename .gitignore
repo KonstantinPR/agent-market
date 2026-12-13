@@ -9,6 +9,7 @@ data/faces/
 data/batch/
 data/foldering/
 data/body/
+data/rename/
 *.xlsx
 *.xls
 .DS_Store
