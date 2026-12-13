@@ -165,12 +165,15 @@ def center_crop_image(
     type_clothes: str,
     margin: float = cutout_service.DEFAULT_MARGIN,
     margin_y: Optional[float] = None,
+    margin_top: Optional[float] = None,
+    margin_bottom: Optional[float] = None,
 ) -> Image.Image:
     """Обрезать кадр по силуэту, найденному от центра, и вписать в канву.
 
-    ``margin`` — поле по бокам, ``margin_y`` — сверху/снизу (``None`` — как
-    ``margin``). Второе обычно меньше: тогда голова и обувь стоят ближе к
-    краям, а модель занимает больше кадра.
+    ``margin`` — поле по бокам, ``margin_top``/``margin_bottom`` — сверху и
+    снизу (``None`` — как ``margin_y``, а без него — как ``margin``). Верх и
+    низ задаются раздельно: голова и обувь могут стоять на разном удалении
+    от краёв.
     """
     params = crop_service.params_for(type_clothes)
     fixed = ImageOps.exif_transpose(img) or img
@@ -185,7 +188,9 @@ def center_crop_image(
     rgb = fixed.crop(box)
     # Кроп прямоугольный: всё внутри рамки — это модель и её белый фон.
     alpha = Image.new("L", rgb.size, 255)
-    return cutout_service.compose_on_canvas(rgb, alpha, params, margin, margin_y)
+    return cutout_service.compose_on_canvas(
+        rgb, alpha, params, margin, margin_y, margin_top, margin_bottom
+    )
 
 
 def _to_jpeg(img: Image.Image) -> bytes:
@@ -199,13 +204,17 @@ def center_crop_images(
     type_clothes: str,
     margin: float = cutout_service.DEFAULT_MARGIN,
     margin_y: Optional[float] = None,
+    margin_top: Optional[float] = None,
+    margin_bottom: Optional[float] = None,
 ) -> io.BytesIO:
     """Обработать пары ``(имя_файла, байты)`` и вернуть ZIP с JPEG-ами."""
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, data in items:
             with Image.open(io.BytesIO(data)) as im:
-                out = center_crop_image(im, type_clothes, margin, margin_y)
+                out = center_crop_image(
+                    im, type_clothes, margin, margin_y, margin_top, margin_bottom
+                )
             stem = name.rsplit(".", 1)[0] if "." in name else name
             zf.writestr(f"{stem}.JPG", _to_jpeg(out))
     zbuf.seek(0)

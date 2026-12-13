@@ -134,6 +134,18 @@ def test_center_crop_vertical_margin_is_separate():
     assert _white_corners(out)
 
 
+def test_center_crop_top_and_bottom_are_independent():
+    """Верх и низ задаются раздельно: 2 % сверху, 10 % снизу."""
+    out = c.center_crop_image(
+        _scene(), "Одежда по пояс", 6, margin_top=2, margin_bottom=10
+    )
+    _x0, y0, _x1, y1 = _dark_bbox(out)
+    assert abs(y0 / out.height - 0.02) < 0.01, f"сверху {y0}"
+    assert abs((out.height - 1 - y1) / out.height - 0.10) < 0.01
+    assert abs((y1 - y0 + 1) / out.height - 0.88) < 0.01
+    assert _white_corners(out)
+
+
 def test_center_crop_keeps_foreign_object_out():
     im = _scene(extra=(520, 20, 580, 80))
     out = c.center_crop_image(im, "Одежда по пояс", 6)

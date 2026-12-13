@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "249";
+const UI_VERSION = "250";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -8096,7 +8096,8 @@ async function onAutoCropBuild() {
     const fd = new FormData();
     fd.append("mode", mode);
     fd.append("margin", (document.getElementById("autoCropMargin") || {}).value || "6");
-    fd.append("margin_y", (document.getElementById("autoCropMarginY") || {}).value || "5");
+    fd.append("margin_top", (document.getElementById("autoCropMarginTop") || {}).value || "5");
+    fd.append("margin_bottom", (document.getElementById("autoCropMarginBottom") || {}).value || "5");
     fd.append("type_clothes", (document.getElementById("autoCropType") || {}).value || "Одежда по пояс");
     fd.append("articles", (document.getElementById("autoCropArticles") || {}).value || "");
     const fileEl = document.getElementById("autoCropFiles");
@@ -8112,26 +8113,31 @@ async function onAutoCropBuild() {
 function syncAutoCropMode() {
   const mode = (document.getElementById("autoCropMode") || {}).value || "simple";
   const simple = mode === "simple";
-  const wrap = document.getElementById("autoCropMarginWrap");
-  if (wrap) wrap.classList.toggle("hidden", simple);
-  const wrapY = document.getElementById("autoCropMarginYWrap");
-  if (wrapY) wrapY.classList.toggle("hidden", simple);
+  for (const id of ["autoCropMarginWrap", "autoCropMarginYWrap", "autoCropMarginBottomWrap"]) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("hidden", simple);
+  }
   updateAutoCropMarginInfo();
 }
 
-// Сколько места займёт силуэт по высоте при текущем вертикальном запасе:
-// (1 − 2·m). Запас по бокам на вертикальный кадр не влияет (высота — узкое
-// место), а u2net добавляет 2 % отступа вокруг маски — это те же 4 % в знаменателе.
+// Сколько места займёт силуэт по высоте при текущих полях сверху и снизу:
+// 1 − (top + bottom)/100. Запас по бокам на вертикальный кадр не влияет
+// (высота — узкое место), а u2net добавляет 2 % отступа вокруг маски — это
+// те же 4 % в знаменателе.
 function updateAutoCropMarginInfo() {
   const info = document.getElementById("autoCropMarginInfo");
   if (!info) return;
   const mode = (document.getElementById("autoCropMode") || {}).value || "simple";
-  const el = document.getElementById("autoCropMarginY") || {};
-  const text = String(el.value == null ? "" : el.value).trim();
-  const raw = text === "" ? NaN : Number(text);
-  const m = isFinite(raw) ? Math.min(25, Math.max(0, raw)) : 5;
+  const read = (id, dflt) => {
+    const el = document.getElementById(id) || {};
+    const text = String(el.value == null ? "" : el.value).trim();
+    const raw = text === "" ? NaN : Number(text);
+    return isFinite(raw) ? Math.min(25, Math.max(0, raw)) : dflt;
+  };
+  const top = read("autoCropMarginTop", 5);
+  const bottom = read("autoCropMarginBottom", 5);
   const pad = mode === "cutout" ? 1.04 : 1;
-  info.textContent = "≈ " + Math.round(((1 - 2 * m / 100) / pad) * 100) + " % высоты кадра";
+  info.textContent = "≈ " + Math.round(((1 - (top + bottom) / 100) / pad) * 100) + " % высоты кадра";
 }
 
 // ------------------------------------------------------- обработка лиц
@@ -8789,8 +8795,10 @@ function initAutomationTabs() {
   if (cmode) cmode.addEventListener("change", syncAutoCropMode);
   const cmargin = document.getElementById("autoCropMargin");
   if (cmargin) cmargin.addEventListener("input", updateAutoCropMarginInfo);
-  const cmarginY = document.getElementById("autoCropMarginY");
+  const cmarginY = document.getElementById("autoCropMarginTop");
   if (cmarginY) cmarginY.addEventListener("input", updateAutoCropMarginInfo);
+  const cmarginB = document.getElementById("autoCropMarginBottom");
+  if (cmarginB) cmarginB.addEventListener("input", updateAutoCropMarginInfo);
   const fr = document.getElementById("autoFaceRunFolder");
   if (fr) fr.addEventListener("click", () => onAutoFaceStart(false));
   const ff = document.getElementById("autoFaceRunFiles");

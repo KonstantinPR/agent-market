@@ -34,15 +34,15 @@ FastAPI router — app/api/  (пакет: роутеры по группам, о
 <!-- BEGIN:file-stats -->
 | Файл | Строк | Роль |
 |---|---|---|
-| `app/static/app.js` | 16407 | весь фронтенд (вкладки, таблицы, fetch к /api) |
-| `app/api/ (22 файлов)` | 7648 | пакет HTTP-эндпоинтов: роутеры по группам + общий багаж `_common.py` |
+| `app/static/app.js` | 16414 | весь фронтенд (вкладки, таблицы, fetch к /api) |
+| `app/api/ (22 файлов)` | 7652 | пакет HTTP-эндпоинтов: роутеры по группам + общий багаж `_common.py` |
 | `app/static/columns.json` | 7352 | единый источник колонок: панель, подписи, Excel-словари |
 | `app/services/pricing.py` | 4375 | автопилот цен: R1–R11, R16/R18/R19, расчёт скидок |
 | `app/services/sync.py` | 2768 | запись выгрузок WB/Ozon в БД |
 | `app/static/style.css` | 2066 | стили (панели «Вид таблицы», тулбары, таблицы) |
-| `tests/js/test_js_helpers.py` | 1996 | проверка app.js через Node `vm` |
+| `tests/js/test_js_helpers.py` | 1999 | проверка app.js через Node `vm` |
 | `tests/api/test_endpoints.py` | 1896 | HTTP-эндпоинты через TestClient |
-| `app/static/index.html` | 1558 | разметка: навигация `data-tab` + секции `tab-*` |
+| `app/static/index.html` | 1559 | разметка: навигация `data-tab` + секции `tab-*` |
 | `app/services/replenish.py` | 1543 | подсортировка WB, план дефицита, скорость продаж |
 | `app/services/refresh.py` | 1505 | `pull_*`-функции, фоновые задания, «Обновить WB/Ozon» |
 | `app/services/margin.py` | 1282 | маржинальность по детализациям, группировка артикулоразмеров |

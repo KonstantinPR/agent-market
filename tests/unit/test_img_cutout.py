@@ -213,6 +213,49 @@ def test_cutout_vertical_margin_is_separate():
     assert (by1 - by0 + 1) / short.height < 0.55
 
 
+def _canvas_gaps(out):
+    """Отступы сверху и снизу от края канвы до тёмного силуэта, px."""
+    ys, _xs = np.nonzero(np.asarray(out.convert("L")) < 128)
+    return int(ys.min()), int(out.height - 1 - ys.max())
+
+
+def test_compose_top_and_bottom_margins_are_independent():
+    """3 % сверху и 12 % снизу дают ровно такие отступы на канве."""
+    params = cropper.params_for("Одежда по пояс")
+    rgb = Image.new("RGB", (400, 2400), (10, 10, 10))
+    alpha = Image.new("L", (400, 2400), 255)
+    out = c.compose_on_canvas(
+        rgb, alpha, params, 6, margin_top=3, margin_bottom=12
+    )
+    top, bottom = _canvas_gaps(out)
+    assert abs(top - round(out.height * 0.03)) <= 3, f"сверху {top}"
+    assert abs(bottom - round(out.height * 0.12)) <= 3, f"снизу {bottom}"
+
+
+def test_compose_margin_top_overrides_only_top():
+    """Верх задан отдельно, низ падает на старое общее значение margin_y."""
+    params = cropper.params_for("Одежда по пояс")
+    rgb = Image.new("RGB", (400, 2400), (10, 10, 10))
+    alpha = Image.new("L", (400, 2400), 255)
+    out = c.compose_on_canvas(
+        rgb, alpha, params, 6, margin_y=8, margin_top=2
+    )
+    top, bottom = _canvas_gaps(out)
+    assert abs(top - round(out.height * 0.02)) <= 3, f"сверху {top}"
+    assert abs(bottom - round(out.height * 0.08)) <= 3, f"снизу {bottom}"
+
+
+def test_compose_legacy_margin_y_stays_symmetric():
+    """Старый margin_y без раздельных полей — одинаковый отступ сверху и снизу."""
+    params = cropper.params_for("Одежда по пояс")
+    rgb = Image.new("RGB", (400, 2400), (10, 10, 10))
+    alpha = Image.new("L", (400, 2400), 255)
+    out = c.compose_on_canvas(rgb, alpha, params, 6, 8)
+    top, bottom = _canvas_gaps(out)
+    assert abs(top - round(out.height * 0.08)) <= 3
+    assert abs(top - bottom) <= 2
+
+
 def _ramp_mask(w, h, slope=6, left=100, right=300):
     """Маска с плавным краем, как у u2net после растягивания с 320×320."""
     x = np.arange(w, dtype=np.float32)

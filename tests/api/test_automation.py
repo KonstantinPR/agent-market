@@ -311,8 +311,11 @@ def test_crop_build_cutout_mode(client, monkeypatch):
 
     seen = {}
 
-    def _fake(items, type_clothes, margin, margin_y=None):
-        seen.update(count=len(items), type=type_clothes, margin=margin, margin_y=margin_y)
+    def _fake(items, type_clothes, margin, margin_y=None,
+              margin_top=None, margin_bottom=None):
+        seen.update(count=len(items), type=type_clothes, margin=margin,
+                    margin_y=margin_y, margin_top=margin_top,
+                    margin_bottom=margin_bottom)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("p.JPG", b"cut")
@@ -328,9 +331,10 @@ def test_crop_build_cutout_mode(client, monkeypatch):
     assert r.status_code == 200
     z = zipfile.ZipFile(io.BytesIO(r.content))
     assert z.namelist() == ["p.JPG"]
-    # Без margin_y вертикальное поле равно боковому (None -> сервис решает сам).
+    # Без раздельных полей сервис сам решает: верх/низ = None (старое поведение).
     assert seen == {
-        "count": 1, "type": "Модель в полный рост", "margin": 12, "margin_y": None
+        "count": 1, "type": "Модель в полный рост", "margin": 12,
+        "margin_y": None, "margin_top": None, "margin_bottom": None,
     }
 
 
@@ -355,8 +359,11 @@ def test_crop_build_center_mode(client, monkeypatch):
 
     seen = {}
 
-    def _fake(items, type_clothes, margin, margin_y=None):
-        seen.update(count=len(items), type=type_clothes, margin=margin, margin_y=margin_y)
+    def _fake(items, type_clothes, margin, margin_y=None,
+              margin_top=None, margin_bottom=None):
+        seen.update(count=len(items), type=type_clothes, margin=margin,
+                    margin_y=margin_y, margin_top=margin_top,
+                    margin_bottom=margin_bottom)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("p.JPG", b"center")
@@ -367,14 +374,15 @@ def test_crop_build_center_mode(client, monkeypatch):
     r = client.post(
         "/api/automation/crop/build",
         data={"type_clothes": "Одежда по пояс", "mode": "center",
-              "margin": "5", "margin_y": "2"},
+              "margin": "5", "margin_top": "2", "margin_bottom": "9"},
         files=[("files", ("p.png", _png_bytes(), "image/png"))],
     )
     assert r.status_code == 200
     z = zipfile.ZipFile(io.BytesIO(r.content))
     assert z.namelist() == ["p.JPG"]
     assert seen == {
-        "count": 1, "type": "Одежда по пояс", "margin": 5, "margin_y": 2
+        "count": 1, "type": "Одежда по пояс", "margin": 5, "margin_y": None,
+        "margin_top": 2, "margin_bottom": 9,
     }
 
 
