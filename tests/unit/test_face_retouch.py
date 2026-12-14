@@ -286,3 +286,29 @@ def test_upload_job_makes_zip_without_previews(pipeline, monkeypatch):
     assert zpath is not None and zpath.is_file()
     assert zipfile.ZipFile(zpath).namelist() == ["a.jpg"]
     face.clear_job_dir(res["job_id"])
+
+
+def test_job_dir_does_not_collide_after_restart(pipeline, monkeypatch):
+    """Перезапуск сервера сбрасывает счётчик id — старые файлы в архив не попадают."""
+    import shutil
+
+    pipeline["script"].write_text(FAKE_SCRIPT, encoding="utf-8")
+    monkeypatch.setattr(face, "python_exe", lambda: Path(sys.executable))
+
+    first = face.start_job(uploads=[("a.jpg", b"jpg-bytes")], variant="v1")
+    st1 = _wait(first["job_id"])
+    assert st1["status"] == "done"
+    first_dir = Path(st1["out_dir"]).parent
+
+    face._JOBS.clear()
+    face._SEQ = 0
+    (first_dir / "old.jpg").write_bytes(b"old")
+
+    second = face.start_job(uploads=[("b.jpg", b"jpg-bytes")], variant="v1")
+    st2 = _wait(second["job_id"])
+    assert st2["status"] == "done"
+    assert Path(st2["out_dir"]).parent != first_dir
+    assert zipfile.ZipFile(face.zip_path(second["job_id"])).namelist() == ["a.jpg"]
+
+    shutil.rmtree(first_dir, ignore_errors=True)
+    face.clear_job_dir(second["job_id"])

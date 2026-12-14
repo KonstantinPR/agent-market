@@ -26,7 +26,9 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
+import time
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -227,6 +229,40 @@ def build_command(source: list, out_dir: Path, variant: str,
     return cmd
 
 
+def _new_job_dir(job_id: int) -> Path:
+    """Уникальная папка задания для загрузок.
+
+    ``_SEQ`` живёт только в памяти процесса: после перезапуска сервера
+    нумерация снова начинается с 1. Папка ``job1`` от прошлого прогона при
+    этом осталась бы на диске, и в свежий архив попадали бы старые файлы.
+    Поэтому к номеру добавляется уникальный суффикс.
+    """
+    _JOB_DIR.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=f"job{job_id}-", dir=str(_JOB_DIR)))
+
+
+def _prune_job_dirs(keep_days: float = 3.0) -> None:
+    """Удаляет папки давних заданий: архивы на диске — только кэш.
+
+    Состояние заданий хранится в памяти, поэтому после перезапуска скачать
+    старый архив всё равно нельзя; уникальные имена папок иначе копились бы
+    гигабайтами.
+    """
+    cutoff = time.time() - keep_days * 86400.0
+    try:
+        entries = list(_JOB_DIR.iterdir())
+    except OSError:
+        return
+    for p in entries:
+        if not p.is_dir() or not p.name.startswith("job"):
+            continue
+        try:
+            if p.stat().st_mtime < cutoff:
+                shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            continue
+
+
 def start_job(source_dir: str = "", variant: str = DEFAULT_VARIANT,
               match: bool = True, uploads: Optional[list] = None,
               job_id: Optional[int] = None) -> dict:
@@ -251,10 +287,11 @@ def start_job(source_dir: str = "", variant: str = DEFAULT_VARIANT,
 
     if job_id is None:
         job_id = new_job_id()
-    job_dir = _JOB_DIR / f"job{job_id}"
+    job_dir: Optional[Path] = None
     files: list[Path] = []
 
     if uploads:
+        job_dir = _new_job_dir(job_id)
         in_dir = job_dir / "in"
         out_dir = job_dir / "out"
         in_dir.mkdir(parents=True, exist_ok=True)
@@ -274,6 +311,7 @@ def start_job(source_dir: str = "", variant: str = DEFAULT_VARIANT,
             dst.write_bytes(data)
             files.append(dst)
         if not files:
+            shutil.rmtree(job_dir, ignore_errors=True)
             raise ValueError("Не переданы изображения")
         mode = "upload"
         source = ""
@@ -306,6 +344,7 @@ def start_job(source_dir: str = "", variant: str = DEFAULT_VARIANT,
         "match": bool(match),
         "source": source,
         "out_dir": str(out_dir),
+        "dir": str(job_dir) if job_dir else "",
         "started_at": _now(),
         "finished_at": None,
         "total": total,
@@ -337,6 +376,9 @@ def _run_worker(job_id: int, sources: list, out_dir: Path,
                 variant: str, match: bool) -> None:
     job = _JOBS[job_id]
     try:
+        # Уборка старых архивов — в фоне: удаление гигабайтов не должно
+        # задерживать ответ на «Обработать файлы».
+        _prune_job_dirs()
         cmd = build_command(sources, out_dir, variant, match)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         proc = subprocess.Popen(
@@ -383,7 +425,7 @@ def _run_worker(job_id: int, sources: list, out_dir: Path,
         if not out_dir.is_dir():
             raise RuntimeError("Пайплайн не создал папку с результатом")
         if job["mode"] == "upload":
-            zip_path = _JOB_DIR / f"job{job_id}" / job["filename"]
+            zip_path = Path(job["dir"]) / job["filename"]
             _zip_folder(out_dir, zip_path)
             job["zip_path"] = str(zip_path)
         job["status"] = "done"
@@ -478,4 +520,6 @@ def open_folder(job_id: int) -> bool:
 
 def clear_job_dir(job_id: int) -> None:
     """Удаляет временную папку задания (для тестов/уборки)."""
-    shutil.rmtree(_JOB_DIR / f"job{job_id}", ignore_errors=True)
+    job = _JOBS.get(job_id) or {}
+    path = Path(job["dir"]) if job.get("dir") else _JOB_DIR / f"job{job_id}"
+    shutil.rmtree(path, ignore_errors=True)

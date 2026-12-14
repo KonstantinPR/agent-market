@@ -201,6 +201,70 @@ def test_upload_job_makes_zip_without_previews(pipeline):
     body.clear_job_dir(res["job_id"])
 
 
+def test_job_dir_does_not_collide_after_restart(pipeline):
+    """Перезапуск сервера сбрасывает счётчик id — старые файлы в архив не попадают.
+
+    Раньше папка задания называлась ``job<id>``, а реестр и счётчик живут в
+    памяти: после рестарта первый прогон писал результат в папку прошлого
+    задания, и в ZIP вместе с новыми фото уезжали старые.
+    """
+    import shutil
+    import zipfile
+
+    first = body.start_job(uploads=[("a.jpg", b"jpg-bytes")], variant="s2")
+    st1 = _wait(first["job_id"])
+    assert st1["status"] == "done"
+    first_dir = Path(st1["out_dir"]).parent
+    assert first_dir.is_dir()
+
+    # Так выглядит новый процесс: реестр заданий и счётчик пустые.
+    body._JOBS.clear()
+    body._SEQ = 0
+    (first_dir / "old.jpg").write_bytes(b"old")
+
+    second = body.start_job(uploads=[("b.jpg", b"jpg-bytes")], variant="s2")
+    st2 = _wait(second["job_id"])
+    assert st2["status"] == "done"
+    assert Path(st2["out_dir"]).parent != first_dir
+    names = zipfile.ZipFile(body.zip_path(second["job_id"])).namelist()
+    assert names == ["a.jpg"], names
+
+    shutil.rmtree(first_dir, ignore_errors=True)
+    body.clear_job_dir(second["job_id"])
+
+
+def test_clear_job_dir_removes_unique_folder(pipeline):
+    import shutil
+
+    res = body.start_job(uploads=[("a.jpg", b"jpg-bytes")], variant="s2")
+    st = _wait(res["job_id"])
+    job_dir = Path(st["out_dir"]).parent
+    assert job_dir.is_dir()
+    body.clear_job_dir(res["job_id"])
+    assert not job_dir.exists()
+    shutil.rmtree(job_dir, ignore_errors=True)
+
+
+def test_prune_job_dirs_removes_only_old_folders(pipeline):
+    """Папки давних прогонов чистим, свежие не трогаем."""
+    import os
+    import shutil
+
+    old = body._JOB_DIR / "job7-20200101-000000"
+    fresh = body._JOB_DIR / "job8-20200101-000001"
+    old.mkdir(parents=True)
+    fresh.mkdir()
+    (old / "x.jpg").write_bytes(b"x")
+    stamp = time.time() - 4 * 86400
+    os.utime(old, (stamp, stamp))
+
+    body._prune_job_dirs(keep_days=3)
+
+    assert not old.exists()
+    assert fresh.exists()
+    shutil.rmtree(fresh, ignore_errors=True)
+
+
 def test_folder_job_writes_into_body_subfolder(pipeline, tmp_path):
     src = tmp_path / "photos"
     src.mkdir()
