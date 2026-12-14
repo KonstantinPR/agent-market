@@ -43,6 +43,12 @@ log = logging.getLogger(__name__)
 #: 232 выбрано по реальным кадрам: чище отделяет модель от стены, но не
 #: «съедает» светло-серые детали одежды. При 245 заливка утекает в стену.
 BACKGROUND_MIN = 232
+#: Чувствительность к белому по умолчанию, %: 232/255 ≈ 9 %. Чем выше
+#: значение, тем более серый пиксель всё ещё считается фоном. Это нужно,
+#: например, когда пол чуть серый — иначе заливка принимает его за силуэт
+#: и граница кадра уходит в пол.
+DEFAULT_WHITE_SENS = 9
+MAX_WHITE_SENS = 30
 #: Рабочее разрешение заливки: больше — точнее, но медленнее (Python-цикл).
 WORK_MAX_SIDE = 900
 #: Сид: ровно 1/3 высоты, середина по горизонтали.
@@ -63,9 +69,54 @@ def _work_image(img: Image.Image) -> Image.Image:
     )
 
 
-def background_mask(rgb: np.ndarray, threshold: int = BACKGROUND_MIN) -> np.ndarray:
-    """Маска фона: почти белые пиксели (все каналы ≥ ``threshold``)."""
-    return rgb[:, :, :3].min(axis=2) >= int(threshold)
+def white_threshold(sensitivity: Optional[float]) -> int:
+    """Чувствительность к белому (0…30 %) → минимальная яркость канала.
+
+    0 % — только чистый белый (255), 9 % — прежний порог 232, 30 % — уже
+    заметно серый (178) считается фоном. ``None`` и нечисло дают значение
+    по умолчанию, поэтому старые вызовы ведут себя как раньше.
+    """
+    try:
+        value = DEFAULT_WHITE_SENS if sensitivity is None else float(sensitivity)
+    except (TypeError, ValueError):
+        value = DEFAULT_WHITE_SENS
+    value = min(max(value, 0.0), float(MAX_WHITE_SENS))
+    return int(round(255.0 * (1.0 - value / 100.0)))
+
+
+def white_thresholds(
+    sensitivity: Optional[float] = None,
+    top: Optional[float] = None,
+    bottom: Optional[float] = None,
+) -> tuple[int, int]:
+    """Пороги для верха и низа кадра; отсутствующее значение берётся из базового."""
+    base = DEFAULT_WHITE_SENS if sensitivity is None else sensitivity
+    hi = base if top is None else top
+    lo = base if bottom is None else bottom
+    return white_threshold(hi), white_threshold(lo)
+
+
+def background_mask(
+    rgb: np.ndarray,
+    threshold: int = BACKGROUND_MIN,
+    *,
+    threshold_bottom: Optional[int] = None,
+) -> np.ndarray:
+    """Маска фона: почти белые пиксели (все каналы ≥ порога).
+
+    ``threshold`` относится к верхнему краю кадра, ``threshold_bottom`` — к
+    нижнему; между ними порог меняется линейно. Так чувствительность сверху
+    и снизу можно крутить независимо: серый пол внизу станет фоном, а потолок
+    вверху останется частью кадра, если его порог оставить строгим.
+    """
+    minimum = rgb[:, :, :3].min(axis=2)
+    if threshold_bottom is None or int(threshold_bottom) == int(threshold):
+        return minimum >= int(threshold)
+    height = minimum.shape[0]
+    row_threshold = np.linspace(
+        float(threshold), float(threshold_bottom), height, dtype=np.float32
+    )[:, None]
+    return minimum >= row_threshold
 
 
 def seed_point(subject: np.ndarray) -> Optional[tuple[int, int]]:
@@ -134,11 +185,27 @@ def fill_bbox(subject: np.ndarray, seed: tuple[int, int]) -> Optional[tuple[int,
     return min_x, min_y, max_x + 1, max_y + 1
 
 
-def subject_box(img: Image.Image) -> Optional[tuple[int, int, int, int]]:
-    """bbox силуэта в координатах исходного кадра (эвристика от центра)."""
+def subject_box(
+    img: Image.Image,
+    *,
+    white_sens: Optional[float] = None,
+    white_sens_top: Optional[float] = None,
+    white_sens_bottom: Optional[float] = None,
+) -> Optional[tuple[int, int, int, int]]:
+    """bbox силуэта в координатах исходного кадра (эвристика от центра).
+
+    ``white_sens`` — общая чувствительность к белому, %, ``white_sens_top`` и
+    ``white_sens_bottom`` — отдельно для верха и низа кадра. По умолчанию все
+    три ``None``, то есть порог 232 как и раньше.
+    """
     work = _work_image(img)
     rgb = np.asarray(work, dtype=np.uint8)
-    subject = ~background_mask(rgb)
+    top_threshold, bottom_threshold = white_thresholds(
+        white_sens, white_sens_top, white_sens_bottom
+    )
+    subject = ~background_mask(
+        rgb, top_threshold, threshold_bottom=bottom_threshold
+    )
     seed = seed_point(subject)
     if seed is None:
         return None
@@ -167,20 +234,30 @@ def center_crop_image(
     margin_y: Optional[float] = None,
     margin_top: Optional[float] = None,
     margin_bottom: Optional[float] = None,
+    *,
+    white_sens: Optional[float] = None,
+    white_sens_top: Optional[float] = None,
+    white_sens_bottom: Optional[float] = None,
 ) -> Image.Image:
     """Обрезать кадр по силуэту, найденному от центра, и вписать в канву.
 
     ``margin`` — поле по бокам, ``margin_top``/``margin_bottom`` — сверху и
     снизу (``None`` — как ``margin_y``, а без него — как ``margin``). Верх и
     низ задаются раздельно: голова и обувь могут стоять на разном удалении
-    от краёв.
+    от краёв. ``white_sens*`` — насколько серый пиксель ещё считается белым
+    фоном при поиске силуэта (см. ``background_mask``).
     """
     params = crop_service.params_for(type_clothes)
     fixed = ImageOps.exif_transpose(img) or img
     if fixed.mode != "RGB":
         fixed = fixed.convert("RGB")
 
-    box = subject_box(fixed)
+    box = subject_box(
+        fixed,
+        white_sens=white_sens,
+        white_sens_top=white_sens_top,
+        white_sens_bottom=white_sens_bottom,
+    )
     if box is None or box[2] - box[0] < 8 or box[3] - box[1] < 8:
         log.info("Эвристика от центра не нашла силуэт — обычный кроп")
         return crop_service.crop_image(fixed, type_clothes)
@@ -206,6 +283,10 @@ def center_crop_images(
     margin_y: Optional[float] = None,
     margin_top: Optional[float] = None,
     margin_bottom: Optional[float] = None,
+    *,
+    white_sens: Optional[float] = None,
+    white_sens_top: Optional[float] = None,
+    white_sens_bottom: Optional[float] = None,
 ) -> io.BytesIO:
     """Обработать пары ``(имя_файла, байты)`` и вернуть ZIP с JPEG-ами."""
     zbuf = io.BytesIO()
@@ -213,7 +294,9 @@ def center_crop_images(
         for name, data in items:
             with Image.open(io.BytesIO(data)) as im:
                 out = center_crop_image(
-                    im, type_clothes, margin, margin_y, margin_top, margin_bottom
+                    im, type_clothes, margin, margin_y, margin_top, margin_bottom,
+                    white_sens=white_sens, white_sens_top=white_sens_top,
+                    white_sens_bottom=white_sens_bottom,
                 )
             stem = name.rsplit(".", 1)[0] if "." in name else name
             zf.writestr(f"{stem}.JPG", _to_jpeg(out))

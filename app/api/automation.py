@@ -376,6 +376,9 @@ async def automation_crop_build(
     margin_y: Optional[int] = Form(None),
     margin_top: Optional[int] = Form(None),
     margin_bottom: Optional[int] = Form(None),
+    white_sens: Optional[int] = Form(None),
+    white_sens_top: Optional[int] = Form(None),
+    white_sens_bottom: Optional[int] = Form(None),
 ):
     """Кроп ZIP-ом. ``mode``: ``simple`` — обрезка по краям (как раньше),
     ``cutout`` — вырезание силуэта нейросетью u2net, ``center`` — силуэт
@@ -384,6 +387,11 @@ async def automation_crop_build(
     ``margin`` — белое поле по бокам, ``margin_top``/``margin_bottom`` — сверху
     и снизу, % высоты канвы. ``margin_y`` — прежнее общее вертикальное поле:
     работает как запасное значение, если верх или низ не заданы отдельно.
+
+    ``white_sens*`` — чувствительность к белому в режиме ``center``, %: насколько
+    серый пиксель всё ещё фон. По умолчанию 9 % (порог 232, как раньше);
+    отдельные ``white_sens_top``/``white_sens_bottom`` задают порог для верха и
+    низа кадра — например, серый пол внизу перестаёт считаться границей силуэта.
     """
     if mode not in ("simple", "cutout", "center"):
         raise HTTPException(status_code=400, detail=f"Неизвестный режим кропа: {mode}")
@@ -422,6 +430,8 @@ async def automation_crop_build(
         buf = await run_in_threadpool(
             center_service.center_crop_images, items, type_clothes, margin,
             margin_y, margin_top, margin_bottom,
+            white_sens=white_sens, white_sens_top=white_sens_top,
+            white_sens_bottom=white_sens_bottom,
         )
     else:
         buf = await run_in_threadpool(crop_service.crop_images, items, type_clothes)

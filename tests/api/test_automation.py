@@ -360,10 +360,10 @@ def test_crop_build_center_mode(client, monkeypatch):
     seen = {}
 
     def _fake(items, type_clothes, margin, margin_y=None,
-              margin_top=None, margin_bottom=None):
+              margin_top=None, margin_bottom=None, **kwargs):
         seen.update(count=len(items), type=type_clothes, margin=margin,
                     margin_y=margin_y, margin_top=margin_top,
-                    margin_bottom=margin_bottom)
+                    margin_bottom=margin_bottom, **kwargs)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("p.JPG", b"center")
@@ -374,7 +374,8 @@ def test_crop_build_center_mode(client, monkeypatch):
     r = client.post(
         "/api/automation/crop/build",
         data={"type_clothes": "Одежда по пояс", "mode": "center",
-              "margin": "5", "margin_top": "2", "margin_bottom": "9"},
+              "margin": "5", "margin_top": "2", "margin_bottom": "9",
+              "white_sens_top": "11", "white_sens_bottom": "18"},
         files=[("files", ("p.png", _png_bytes(), "image/png"))],
     )
     assert r.status_code == 200
@@ -383,6 +384,7 @@ def test_crop_build_center_mode(client, monkeypatch):
     assert seen == {
         "count": 1, "type": "Одежда по пояс", "margin": 5, "margin_y": None,
         "margin_top": 2, "margin_bottom": 9,
+        "white_sens": None, "white_sens_top": 11, "white_sens_bottom": 18,
     }
 
 

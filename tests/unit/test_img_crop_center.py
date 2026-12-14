@@ -50,6 +50,23 @@ def test_background_mask_is_near_white():
     assert mask.tolist() == [[True, True, False], [False, True, False]]
 
 
+def test_white_sens_maps_percent_to_background_threshold():
+    """9 % — прежний порог 232, больше % — порог ниже, 0 % — только 255."""
+    assert c.white_threshold(None) == 232
+    assert c.white_threshold(9) == 232
+    assert c.white_threshold(0) == 255
+    assert c.white_threshold(20) == 204
+    assert c.white_threshold(99) == c.white_threshold(c.MAX_WHITE_SENS)
+
+
+def test_background_mask_threshold_varies_from_top_to_bottom():
+    rgb = np.full((10, 2, 3), 220, dtype=np.uint8)
+    mask = c.background_mask(rgb, 232, threshold_bottom=200)
+    assert not mask[0].any()        # сверху 220 < 232 → не фон
+    assert mask[-1].all()           # снизу 220 ≥ 200 → фон
+    assert mask[5:].all()           # и в нижней половине уже фон
+
+
 def test_seed_point_is_one_third_height():
     subject = np.zeros((900, 600), dtype=bool)
     subject[200:800, 250:450] = True
@@ -78,6 +95,30 @@ def test_subject_box_finds_model():
     left, top, right, bottom = box
     assert abs(left - 250) <= 2 and abs(top - 100) <= 2
     assert abs(right - 451) <= 2 and abs(bottom - 801) <= 2
+
+
+def test_bottom_white_sens_keeps_gray_floor_out_of_subject():
+    """Пол 222 при пороге 232 — часть силуэта; при 20 % снизу — уже фон."""
+    im = Image.new("RGB", (600, 900), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((250, 100, 450, 560), fill=(40, 50, 60))
+    d.rectangle((0, 560, 600, 899), fill=(222, 222, 222))
+    _x0, _y0, _x1, bottom = c.subject_box(im)
+    assert bottom == 900
+    left, top, right, bottom = c.subject_box(im, white_sens_bottom=20)
+    assert (left, top, right, bottom) == (250, 100, 451, 560)
+
+
+def test_top_white_sens_keeps_gray_ceiling_out_of_subject():
+    """Серый потолок вверху уходит из bbox, если поднять чувствительность сверху."""
+    im = Image.new("RGB", (600, 900), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 600, 299), fill=(228, 228, 228))
+    d.rectangle((250, 300, 450, 700), fill=(40, 50, 60))
+    _x0, top, _x1, _bottom = c.subject_box(im)
+    assert top == 0
+    left, top, right, bottom = c.subject_box(im, white_sens_top=20)
+    assert (left, top, right, bottom) == (250, 300, 451, 701)
 
 
 def test_foreign_object_outside_subject_is_ignored():
@@ -144,6 +185,20 @@ def test_center_crop_top_and_bottom_are_independent():
     assert abs((out.height - 1 - y1) / out.height - 0.10) < 0.01
     assert abs((y1 - y0 + 1) / out.height - 0.88) < 0.01
     assert _white_corners(out)
+
+
+def test_center_crop_applies_white_sens_to_detected_frame():
+    """Поднятая чувствительность снизу убирает серый пол из итогового кадра."""
+    im = Image.new("RGB", (600, 900), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((250, 100, 450, 560), fill=(40, 50, 60))
+    d.rectangle((0, 560, 600, 899), fill=(222, 222, 222))
+    point = (CANVAS[0] // 2, 2750)       # без настройки сюда попадает пол
+    plain = c.center_crop_image(im, "Одежда по пояс", 6)
+    tuned = c.center_crop_image(im, "Одежда по пояс", 6, white_sens_bottom=20)
+    assert plain.getpixel(point)[0] >= 200      # пол остался в рамке
+    assert tuned.getpixel(point)[0] < 100       # рамка сжалась до модели
+    assert _white_corners(tuned)
 
 
 def test_center_crop_keeps_foreign_object_out():

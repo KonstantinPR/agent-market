@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "251";
+const UI_VERSION = "252";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -8133,6 +8133,8 @@ async function onAutoCropBuild() {
     fd.append("margin", (document.getElementById("autoCropMargin") || {}).value || "6");
     fd.append("margin_top", (document.getElementById("autoCropMarginTop") || {}).value || "5");
     fd.append("margin_bottom", (document.getElementById("autoCropMarginBottom") || {}).value || "5");
+    fd.append("white_sens_top", (document.getElementById("autoCropWhiteSensTop") || {}).value || "9");
+    fd.append("white_sens_bottom", (document.getElementById("autoCropWhiteSensBottom") || {}).value || "9");
     fd.append("type_clothes", (document.getElementById("autoCropType") || {}).value || "Одежда по пояс");
     fd.append("articles", (document.getElementById("autoCropArticles") || {}).value || "");
     const fileEl = document.getElementById("autoCropFiles");
@@ -8148,9 +8150,11 @@ async function onAutoCropBuild() {
 function syncAutoCropMode() {
   const mode = (document.getElementById("autoCropMode") || {}).value || "simple";
   const simple = mode === "simple";
-  for (const id of ["autoCropMarginWrap", "autoCropMarginYWrap", "autoCropMarginBottomWrap"]) {
+  // Пороги белого нужны только эвристике «от центра»: у u2net маска всё равно
+  // строится моделью, а не сравнением яркости с порогом.
+  for (const id of ["autoCropMarginWrap", "autoCropMarginYWrap", "autoCropMarginBottomWrap", "autoCropWhiteSensWrap"]) {
     const el = document.getElementById(id);
-    if (el) el.classList.toggle("hidden", simple);
+    if (el) el.classList.toggle("hidden", simple || (id === "autoCropWhiteSensWrap" && mode !== "center"));
   }
   updateAutoCropMarginInfo();
 }
