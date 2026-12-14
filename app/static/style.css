@@ -1220,6 +1220,19 @@ td.cell-wrap { white-space: normal; min-width: 320px; max-width: 520px; line-hei
   border: 5px solid transparent;
   border-top-color: #3b4757;
 }
+/* Если подсказка близко к верхнему краю экрана — показываем снизу, чтобы не резалась. */
+.tip.tip-below .tip-text,
+.reason-cell.tip-below .tip-text {
+  bottom: auto;
+  top: 150%;
+}
+.tip.tip-below .tip-text::after,
+.reason-cell.tip-below .tip-text::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: #3b4757;
+}
 .tip:hover .tip-text, .reason-cell:hover .tip-text {
   opacity: 1;
   visibility: visible;

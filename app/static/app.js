@@ -1456,6 +1456,50 @@ function _restoreTipTitle(n) {
   delete n.dataset.tip;
   delete n.dataset.tipFromTitle;
 }
+function _placeHdrTip(n) {
+  if (!_hdrTipEl || !n) return;
+  const r = n.getBoundingClientRect();
+  const iw = _hdrTipEl.offsetWidth || 360;
+  const ih = _hdrTipEl.offsetHeight || 40;
+  let x = r.left + r.width / 2 - iw / 2;
+  x = Math.max(8, Math.min(x, window.innerWidth - iw - 8));
+  // Default below. Flip above only when below doesn't fit and above does (or has more room).
+  let y = r.bottom + 4;
+  const spaceBelow = window.innerHeight - r.bottom - 8;
+  const spaceAbove = r.top - 8;
+  if (spaceBelow < ih + 4 && spaceAbove > spaceBelow) {
+    y = r.top - ih - 6;
+  }
+  y = Math.max(8, Math.min(y, window.innerHeight - ih - 8));
+  _hdrTipEl.style.left = x + "px";
+  _hdrTipEl.style.top = y + "px";
+}
+
+function initTipFlip() {
+  const SEL = ".tip, .reason-cell";
+  function place(el) {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const tip = el.querySelector(".tip-text");
+    if (!tip) { el.classList.remove("tip-below"); return; }
+    // tip is hidden (opacity 0) but laid out; use its offsetHeight
+    const ih = tip.offsetHeight || 120;
+    const spaceAbove = r.top - 8;
+    const spaceBelow = window.innerHeight - r.bottom - 8;
+    // Default is above. Flip below when there isn't enough room above but there is below (or below has more room).
+    const needsBelow = spaceAbove < ih + 12 && spaceBelow > spaceAbove;
+    el.classList.toggle("tip-below", needsBelow);
+  }
+  document.addEventListener("mouseover", (ev) => {
+    const el = ev.target && ev.target.closest ? ev.target.closest(SEL) : null;
+    if (el) place(el);
+  });
+  document.addEventListener("focusin", (ev) => {
+    const el = ev.target && ev.target.closest ? ev.target.closest(SEL) : null;
+    if (el) place(el);
+  });
+}
+
 function initHeaderTip() {
   document.addEventListener("mouseover", (ev) => {
     if (_hdrTipInside(ev.target)) { _cancelHdrTipHide(); return; }
@@ -1476,7 +1520,6 @@ function initHeaderTip() {
         _hdrTipEl = document.createElement("div");
         _hdrTipEl.id = "hdrTip";
         document.body.appendChild(_hdrTipEl);
-        // Курсор внутри подсказки: держим её, пока текст не скопируют.
         _hdrTipEl.addEventListener("mouseover", _cancelHdrTipHide);
         _hdrTipEl.addEventListener("mouseout", (e) => {
           if (!_hdrTipInside(e.relatedTarget)) _scheduleHdrTipHide();
@@ -1484,15 +1527,7 @@ function initHeaderTip() {
       }
       _hdrTipEl.textContent = txt;
       _hdrTipEl.style.display = "block";
-      const r = n.getBoundingClientRect();
-      const iw = _hdrTipEl.offsetWidth || 360;
-      const ih = _hdrTipEl.offsetHeight || 40;
-      let x = r.left + r.width / 2 - iw / 2;
-      x = Math.max(8, Math.min(x, window.innerWidth - iw - 8));
-      let y = r.bottom + 4;
-      if (y + ih > window.innerHeight - 8) y = r.top - ih - 6;
-      _hdrTipEl.style.left = x + "px";
-      _hdrTipEl.style.top = Math.max(8, y) + "px";
+      _placeHdrTip(n);
     }, HDR_TIP_SHOW_DELAY_MS);
   });
   document.addEventListener("mouseout", (ev) => {
@@ -15403,6 +15438,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initWriteDb();
   initOzBySize();
   initHelp();
+  initTipFlip();
   initHeaderTip();
   initYandexTab();
   initAutomationTabs();
