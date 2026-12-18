@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app import models
 from app.database import SessionLocal
+from app.services import marking as marking_service
 from app.services import ozon_article
 from app.services.common import like_col, like_re
 
@@ -1199,6 +1200,12 @@ def _as_date(v):
     return t.date() if pd.notna(t) else None
 
 
+def _flag(value) -> bool:
+    """Ячейка «Маркировка» → bool (1/да/true/yes/х)."""
+    return str(value if value is not None else "").strip().lower() in (
+        "1", "true", "yes", "y", "да", "х", "x", "+")
+
+
 def upsert_products(db, df: pd.DataFrame) -> int:
     existing = set(db.execute(select(models.Product.article)).scalars().all())
     n = 0
@@ -1211,12 +1218,24 @@ def upsert_products(db, df: pd.DataFrame) -> int:
             continue
         seen.add(art)
         n += 1
+        # T-116: GTIN — только корректный и только в пустое поле. Синк карточек
+        # WB/Ozon не должен перезаписывать GTIN, заданный вручную/импортом.
+        gtin = marking_service.normalize_gtin(row.get("gtin", "")) \
+            if "gtin" in row else ""
+        if gtin and not marking_service.is_valid_gtin(gtin):
+            gtin = ""
+        has_flag = "marking_required" in row
+        flag = _flag(row.get("marking_required")) if has_flag else False
         if art in existing:
             rec = db.get(models.Product, art)
             rec.name = str(row.get("name", rec.name))
             rec.brand = str(row.get("brand", rec.brand))
             rec.barcode = str(row.get("barcode", rec.barcode))
             rec.net_cost = _f(row.get("net_cost", rec.net_cost))
+            if gtin and not (rec.gtin or "").strip():
+                rec.gtin = gtin
+            if has_flag:
+                rec.marking_required = flag
             if "value" in row:
                 rec.value = _f(row.get("value", rec.value))
             if "supplier" in row:
@@ -1227,6 +1246,8 @@ def upsert_products(db, df: pd.DataFrame) -> int:
                 name=str(row.get("name", "")),
                 brand=str(row.get("brand", "")),
                 barcode=str(row.get("barcode", "")),
+                gtin=gtin,
+                marking_required=flag if has_flag else False,
                 net_cost=_f(row.get("net_cost", 0)),
                 value=_f(row.get("value", 0)),
                 supplier=_s(row.get("supplier")),

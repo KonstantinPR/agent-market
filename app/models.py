@@ -32,10 +32,16 @@ class Marketplace(Base):
 
 class Product(Base):
     __tablename__ = "products"
+    __table_args__ = (Index("ix_products_gtin", "gtin"),)
 
     article: Mapped[str] = mapped_column(String(100), primary_key=True)
     name: Mapped[str] = mapped_column(String(500), default="")
     barcode: Mapped[str] = mapped_column(String(100), default="")
+    # T-116: GTIN (14 цифр, с ведущими нулями) — идентификатор товара для ЧЗ и WB.
+    # Отделен от barcode: баркод карточки WB/Ozon и GTIN могут не совпадать.
+    gtin: Mapped[str] = mapped_column(String(14), default="")
+    #: T-116: товар подлежит маркировке «Честный знак» (попадает в заявку кодов).
+    marking_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     brand: Mapped[str] = mapped_column(String(200), default="")
     subject: Mapped[str] = mapped_column(String(200), default="")
     volume_l: Mapped[float] = mapped_column(Numeric(10, 3), default=0)
@@ -62,6 +68,7 @@ class ProductSize(Base):
     __table_args__ = (
         UniqueConstraint("article", "size", name="uq_product_sizes_article_size"),
         Index("ix_product_sizes_barcode", "barcode"),
+        Index("ix_product_sizes_gtin", "gtin"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -70,6 +77,8 @@ class ProductSize(Base):
     )
     size: Mapped[str] = mapped_column(String(50), nullable=False, default="")
     barcode: Mapped[str] = mapped_column(String(200), default="")
+    # T-116: GTIN конкретного размера; пусто — наследуем products.gtin.
+    gtin: Mapped[str] = mapped_column(String(14), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), onupdate=func.now())
 
     product: Mapped[Product] = relationship(back_populates="sizes")

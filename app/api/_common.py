@@ -767,10 +767,11 @@ def api_storage_cost(
 
 
 def _catalog_size_map(db: Session) -> dict:
-    """{article: [{size, barcode}, ...]} из product_sizes (сортировка по размеру)."""
+    """{article: [{size, barcode, gtin}, ...]} из product_sizes (по размеру)."""
     out: dict = {}
     for s in db.execute(select(models.ProductSize).order_by(models.ProductSize.size)).scalars():
-        out.setdefault(s.article, []).append({"size": s.size, "barcode": s.barcode})
+        out.setdefault(s.article, []).append(
+            {"size": s.size, "barcode": s.barcode, "gtin": s.gtin})
     return out
 
 
@@ -988,6 +989,7 @@ def api_products(
                  or common_service.like_match(p.name, like)
                  or common_service.like_match(p.brand, like)
                  or common_service.like_match(p.barcode, like)
+                 or common_service.like_match(p.gtin, like)
                  or common_service.like_match(p.subject, like)]
     arts, arts_meta = article_tokens_service.resolve_filter(db, articles)
     if arts is not None:
@@ -996,7 +998,8 @@ def api_products(
         allowed = set(arts) | ups
         prods = [p for p in prods
                  if article_tokens_service.normalize_token(p.article).upper() in allowed
-                 or article_tokens_service.normalize_token(p.barcode).upper() in allowed]
+                 or article_tokens_service.normalize_token(p.barcode).upper() in allowed
+                 or article_tokens_service.normalize_token(p.gtin).upper() in allowed]
     size_map = _catalog_size_map(db)
     tags = _catalog_tags(db)
     mp_stock: dict = {}
@@ -1032,6 +1035,8 @@ def api_products(
                 row = {
                     "article": p.article, "name": p.name, "brand": p.brand,
                     "subject": p.subject, "size": s["size"], "barcode": s["barcode"],
+                    "gtin": (s.get("gtin") or p.gtin),
+                    "marking_required": bool(p.marking_required),
                     "volume_l": float(p.volume_l or 0), "composition": p.composition,
                     "net_cost": float(p.net_cost or 0), "replenishable": bool(p.replenishable),
                     "tags": tags.get(p.article, []),
@@ -1050,6 +1055,8 @@ def api_products(
                 "article": p.article, "name": p.name, "brand": p.brand,
                 "subject": p.subject, "sizes_count": len(sizes_lst),
                 "barcode": (sizes_lst[0]["barcode"] if sizes_lst else p.barcode),
+                "gtin": ((sizes_lst[0].get("gtin") if sizes_lst else "") or p.gtin),
+                "marking_required": bool(p.marking_required),
                 "volume_l": float(p.volume_l or 0), "composition": p.composition,
                 "net_cost": float(p.net_cost or 0), "replenishable": bool(p.replenishable),
                 "tags": tags.get(p.article, []),

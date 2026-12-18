@@ -1955,6 +1955,16 @@
        "def": true
       },
       {
+       "k": "gtin",
+       "label": "GTIN",
+       "def": false
+      },
+      {
+       "k": "marking_required",
+       "label": "Маркировка",
+       "def": false
+      },
+      {
        "k": "sizes_count",
        "label": "Размеров",
        "def": true
@@ -2062,6 +2072,16 @@
        "k": "barcode",
        "label": "Баркод",
        "def": true
+      },
+      {
+       "k": "gtin",
+       "label": "GTIN",
+       "def": false
+      },
+      {
+       "k": "marking_required",
+       "label": "Маркировка",
+       "def": false
       },
       {
        "k": "net_cost",
@@ -5596,6 +5616,14 @@
    {
     "k": "barcode",
     "label": "Баркод"
+   },
+   {
+    "k": "gtin",
+    "label": "GTIN"
+   },
+   {
+    "k": "marking_required",
+    "label": "Маркировка"
    },
    {
     "k": "volume_l",

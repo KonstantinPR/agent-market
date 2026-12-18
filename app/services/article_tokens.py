@@ -144,18 +144,22 @@ def resolve_articles(db: Session,
             if src and src in up_set:
                 matched.add(src)
 
-    # 1. Наш артикул и баркод товара.
-    for art, bc in db.execute(select(
-            models.Product.article, models.Product.barcode).where(or_(
+    # 1. Наш артикул, баркод и GTIN товара (T-116).
+    for art, bc, gtin in db.execute(select(
+            models.Product.article, models.Product.barcode,
+            models.Product.gtin).where(or_(
                 func.upper(models.Product.article).in_(ups),
-                func.upper(func.coalesce(models.Product.barcode, "")).in_(ups)))):
-        add(art, art, bc)
+                func.upper(func.coalesce(models.Product.barcode, "")).in_(ups),
+                func.upper(func.coalesce(models.Product.gtin, "")).in_(ups)))):
+        add(art, art, bc, gtin)
 
-    # 2. Баркоды размеров.
-    for art, bc in db.execute(select(
-            models.ProductSize.article, models.ProductSize.barcode).where(
-                func.upper(func.coalesce(models.ProductSize.barcode, "")).in_(ups))):
-        add(art, bc)
+    # 2. Баркоды и GTIN размеров.
+    for art, bc, gtin in db.execute(select(
+            models.ProductSize.article, models.ProductSize.barcode,
+            models.ProductSize.gtin).where(or_(
+                func.upper(func.coalesce(models.ProductSize.barcode, "")).in_(ups),
+                func.upper(func.coalesce(models.ProductSize.gtin, "")).in_(ups)))):
+        add(art, bc, gtin)
 
     # 3. Алиасы (старый/Ozon-артикул) → наш артикул.
     for alias, art in db.execute(select(

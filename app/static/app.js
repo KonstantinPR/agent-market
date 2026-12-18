@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "253";
+const UI_VERSION = "254";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -6742,6 +6742,8 @@ const productsBaseHeaders = [
   { k: "name", label: "Наименование", render: cellFmts.text , tip: "Наименование из карточек WB и Ozon (каталог обновляется кнопкой «Обновить каталог»)."},
   { k: "brand", label: "Бренд", render: cellFmts.text , tip: "Бренд из карточки маркетплейса. Пусто, если бренд в карточке не заполнен."},
   { k: "barcode", label: "Баркод", render: cellFmts.text , tip: "В агрегированном режиме — штрихкод первого размера по алфавиту. Включите «По размерам», чтобы увидеть штрихкод каждого размера."},
+  { k: "gtin", label: "GTIN", render: cellFmts.text , tip: "GTIN товара (14 цифр с ведущими нулями) из каталога. Для размера — свой GTIN, иначе общий GTIN товара. Используется в заявке «Честный знак» и при печати кодов маркировки."},
+  { k: "marking_required", label: "Маркировка", render: (v) => v ? "Да" : "—" , tip: "Признак того, что товар подлежит маркировке «Честный знак» и попадает в заявку кодов."},
   { k: "sizes_count", label: "Размеров", num: true, render: cellFmts.int , tip: "Сколько размеров заведено в каталоге для артикула. 0 = размеры не выгружались, остатки по размерам не покажутся."},
   { k: "net_cost", label: "Себестоимость", num: true, render: cellFmts.money , tip: "Себестоимость единицы из каталога. Пересчитывается как средневзвешенная по приходам «Нашего склада» и используется в расчёте прибыли."},
   { k: "recommended_price", label: "Рекомендуемая цена", num: true, render: cellFmts.money , tip: "Базовая цена WB = себестоимость × f(себестоимость) × f(объём), округление вверх до «…9». Якоря настраиваются в «Установить цены»."},
@@ -6759,6 +6761,8 @@ const productsSizeHeaders = [
   { k: "name", label: "Наименование", render: cellFmts.text , tip: "Наименование товара из карточки маркетплейса — одинаковое для всех его размеров."},
   { k: "brand", label: "Бренд", render: cellFmts.text , tip: "Бренд из карточки маркетплейса."},
   { k: "barcode", label: "Баркод", render: cellFmts.text , tip: "Штрихкод именно этого размера. По нему WB различает карточки, а сопоставление с детализацией продаж идёт по SKU."},
+  { k: "gtin", label: "GTIN", render: cellFmts.text , tip: "GTIN этого размера (14 цифр). Если не задан — используется общий GTIN товара. Нужен для заявки «Честный знак» и кодов маркировки."},
+  { k: "marking_required", label: "Маркировка", render: (v) => v ? "Да" : "—" , tip: "Признак маркировки «Честный знак» — общий флаг на товар, одинаков для всех размеров."},
   { k: "net_cost", label: "Себестоимость", num: true, render: cellFmts.money , tip: "Себестоимость единицы из каталога — общая для всех размеров товара. Делить на размер не нужно: расчёт на единицу."},
   { k: "recommended_price", label: "Рекомендуемая цена", num: true, render: cellFmts.money , tip: "Базовая цена = себестоимость × f(себестоимость) × f(объём) с округлением вверх до «…9». Одинакова для всех размеров товара."},
   { k: "min_price", label: "Мин. цена", num: true, render: cellFmts.money , tip: "Цена безубыточности единицы по unit-экономике товара (комиссия, логистика, хранение, услуги за 30 дней). Не ниже себестоимости."},

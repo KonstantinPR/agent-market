@@ -22,6 +22,12 @@ async def import_products(file: UploadFile = File(...), db: Session = Depends(ge
         "net_cost": "net_cost",
         "Наименование": "name",
         "name": "name",
+        # T-116: GTIN и признак маркировки заполняются только в пустые поля.
+        "GTIN": "gtin",
+        "gtin": "gtin",
+        "Маркировка": "marking_required",
+        "Честный знак": "marking_required",
+        "marking_required": "marking_required",
     })
     n = sync_service.upsert_products(db, df)
     return {"imported": n, "total": len(df), "filename": file.filename}

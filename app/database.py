@@ -46,6 +46,10 @@ def ensure_schema(seed: bool = True) -> None:
             ("price_changes", "after_price NUMERIC(10, 2)"),
             # T-101: наименование в истории изменений (снимок таблицы автопилота).
             ("price_changes", "name VARCHAR(500) NOT NULL DEFAULT ''"),
+            # T-116: GTIN каталога (отдельно от barcode) и признак маркировки.
+            ("products", "gtin VARCHAR(14) NOT NULL DEFAULT ''"),
+            ("products", "marking_required BOOLEAN NOT NULL DEFAULT false"),
+            ("product_sizes", "gtin VARCHAR(14) NOT NULL DEFAULT ''"),
         ]:
             conn.execute(text(
                 f"ALTER TABLE {col} ADD COLUMN IF NOT EXISTS {ddl}"
@@ -84,6 +88,9 @@ def ensure_schema(seed: bool = True) -> None:
             "ON stocks (base_article)",
             "CREATE INDEX IF NOT EXISTS ix_price_snap_base_article "
             "ON price_snapshots (base_article)",
+            # T-116: поиск товара/размера по GTIN (заявка ЧЗ и обратный импорт).
+            "CREATE INDEX IF NOT EXISTS ix_products_gtin ON products (gtin)",
+            "CREATE INDEX IF NOT EXISTS ix_product_sizes_gtin ON product_sizes (gtin)",
         ]:
             conn.execute(text(ddl))
         for ddl in [
