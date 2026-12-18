@@ -472,6 +472,10 @@
   <section id="tab-sales" class="pane">
     <div class="toolbar">
       <input id="salesSearch" placeholder="Поиск… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="salesArtsMenu">
+        <button type="button" class="btn" id="btnSalesArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="salesArtsPanel"></div>
+      </div>
       <span class="toolbar-right">
         <span id="salesTablePager"></span>
         <a id="exportSales" class="btn" href="#" target="_blank">Экспорт в Excel</a>
@@ -749,6 +753,10 @@
       <input type="file" id="oursFile" class="hidden" accept=".xlsx">
       <button id="oursImport" class="btn">Загрузить начальные остатки</button>
       <input id="productsLike" placeholder="Артикул содержит… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="productsArtsMenu">
+        <button type="button" class="btn" id="btnProductsArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="productsArtsPanel"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="productsSizes"> С размерами</label>
       <label class="chk"><input type="checkbox" id="productsStocks"> Показывать остатки</label>
       <span class="hint">При обновлении из карточек WB/Ozon перезапись включена → поля товара и размеры перезапишутся, цена/себестоимость не трогаются</span>
@@ -793,6 +801,10 @@
     </div>
     <div class="toolbar">
       <input id="wbCardsLike" placeholder="Поиск: артикул, баркод, бренд… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="wbCardsArtsMenu">
+        <button type="button" class="btn" id="btnWbCardsArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="wbCardsArtsPanel"></div>
+      </div>
       <span class="tip hidden" id="wbCardsTip" tabindex="0" role="tooltip">?<span class="tip-text">Одна строка = размер/SKU товара из базы. Обновите через «Обновить базу» в шапке или загрузите файл, чтобы получить свежие карточки.</span></span>
       <span class="toolbar-right">
         <span id="wbCardsTablePager"></span>
@@ -813,6 +825,10 @@
     </div>
     <div class="toolbar">
       <input id="wbStockLike" placeholder="Поиск: артикул, название, размер… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="wbStockArtsMenu">
+        <button type="button" class="btn" id="btnWbStockArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="wbStockArtsPanel"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="wbStockAgg"> свернуть по размерам</label>
       <span class="tip hidden" id="wbStockTip" tabindex="0" role="tooltip">?<span class="tip-text">Последний срез остатков по артикулам и складам из базы. Обновите через «Обновить базу» в шапке. «Свернуть по размерам» группирует суммы по артикулу+склад.</span></span>
       <span class="toolbar-right">
@@ -834,6 +850,10 @@
     </div>
     <div class="toolbar">
       <input id="wbFunnelLike" placeholder="Поиск: артикул, название… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="wbFunnelArtsMenu">
+        <button type="button" class="btn" id="btnWbFunnelArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="wbFunnelArtsPanel"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="wbFunnelExpanded"> Расширенный вид</label>
       <span class="tip hidden" id="wbFunnelTip" tabindex="0" role="tooltip">?<span class="tip-text">Срез воронки из базы за выбранный период. «Расширенный вид» включает все поля отчёта WB: предмет, бренд, название (API), теги, рейтинги, остатки, конверсии, WB Клуб, время доставки, а также предыдущий период (…пред. период) и динамику к нему (Динамика …, %).<span class="tip-note hidden" id="wbFunnelTipNote"></span></span></span>
       <span class="toolbar-right">
@@ -857,6 +877,10 @@
     </div>
     <div class="toolbar">
       <input id="wbSalesLike" placeholder="Поиск: артикул, название… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="wbSalesArtsMenu">
+        <button type="button" class="btn" id="btnWbSalesArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="wbSalesArtsPanel"></div>
+      </div>
       <span class="tip hidden" id="wbSalesTip" tabindex="0" role="tooltip">?<span class="tip-text">Отчёт о реализации из базы за выбранный период (строки без «Детализации»). Обновите через «Обновить базу» в шапке.</span></span>
       <span class="toolbar-right">
         <span id="wbSalesTablePager"></span>
@@ -917,6 +941,10 @@
     </div>
     <div class="toolbar">
       <input id="wbPricesLike" placeholder="Поиск: артикул, название… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="wbPricesArtsMenu">
+        <button type="button" class="btn" id="btnWbPricesArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="wbPricesArtsPanel"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="wbPriceAgg"> свернуть по размерам</label>
       <span class="tip hidden" id="wbPricesTip" tabindex="0" role="tooltip">?<span class="tip-text">Текущие цены и скидки из последнего снимка в базе. Обновите через «Обновить базу» в шапке. «Свернуть по размерам» показывает одну строку на артикул.</span></span>
       <span class="toolbar-right">
@@ -938,6 +966,10 @@
     </div>
     <div class="toolbar">
       <input id="wbStorageLike" placeholder="Поиск: артикул, название… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="wbStorageArtsMenu">
+        <button type="button" class="btn" id="btnWbStorageArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="wbStorageArtsPanel"></div>
+      </div>
       <span class="tip hidden" id="wbStorageTip" tabindex="0" role="tooltip">?<span class="tip-text">Стоимость хранения на складах WB за последние 7 дней из базы (метрики «Склад WB»). Обновите через «Обновить базу» в шапке.</span></span>
       <span class="toolbar-right">
         <span id="wbStorageTablePager"></span>
@@ -958,6 +990,10 @@
     </div>
     <div class="toolbar">
       <input id="ozCardsLike" placeholder="Поиск: артикул, баркод, бренд… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="ozCardsArtsMenu">
+        <button type="button" class="btn" id="btnOzCardsArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="ozCardsArtsPanel"></div>
+      </div>
       <span class="tip hidden" id="ozCardsTip" tabindex="0" role="tooltip">?<span class="tip-text">Одна строка = SKU/карточка из базы. Обновите через «Обновить базу» в шапке, чтобы получить свежие карточки Ozon.</span></span>
       <span class="toolbar-right">
         <span id="ozCardsTablePager"></span>
@@ -978,6 +1014,10 @@
     </div>
     <div class="toolbar">
       <input id="ozStockLike" placeholder="Поиск: артикул, название… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="ozStockArtsMenu">
+        <button type="button" class="btn" id="btnOzStockArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="ozStockArtsPanel"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="ozStockAgg"> свернуть по размерам</label>
       <span class="tip hidden" id="ozStockTip" tabindex="0" role="tooltip">?<span class="tip-text">Последний срез остатков Ozon по артикулам и складам из базы. Обновите через «Обновить базу» в шапке. «Свернуть по размерам» группирует суммы по артикулу+склад.</span></span>
       <span class="toolbar-right">
@@ -999,6 +1039,10 @@
     </div>
     <div class="toolbar">
       <input id="ozPricesLike" placeholder="Поиск: артикул, название… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="ozPricesArtsMenu">
+        <button type="button" class="btn" id="btnOzPricesArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="ozPricesArtsPanel"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="ozPriceAgg"> свернуть по размерам</label>
       <span class="tip hidden" id="ozPricesTip" tabindex="0" role="tooltip">?<span class="tip-text">Текущие цены и скидки Ozon из последнего снимка в базе. Обновите через «Обновить базу» в шапке. «Свернуть по размерам» показывает одну строку на артикул.</span></span>
       <span class="toolbar-right">
@@ -1020,6 +1064,10 @@
     </div>
     <div class="toolbar">
       <input id="ozRealLike" placeholder="Поиск: артикул, название… * = любая часть, ^ = начало, $ = конец">
+      <div class="view-menu" id="ozRealArtsMenu">
+        <button type="button" class="btn" id="btnOzRealArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="ozRealArtsPanel"></div>
+      </div>
       <span class="tip hidden" id="ozRealTip" tabindex="0" role="tooltip">?<span class="tip-text">Продажи Ozon из базы за выбранный период (по дням и артикулам). Период задаётся фильтром дат в шапке; «Обновить базу» тянет реализацию помесячно за месяцы периода.</span></span>
       <span class="toolbar-right">
         <span id="ozRealTablePager"></span>
@@ -1069,6 +1117,10 @@
       <p class="hint">Стоимость размещения (хранение) Ozon по каждому SKU: дата, артикул, склад, платные объём и количество, начисленная стоимость. Отчёт /v1/report/placement/by-products/create собирает ВСЕ SKU (в том числе без продаж в окне). Загружается через «Обновить базу» (шаг «Размещение (хранение)») или кнопкой ниже. Свод по умолчанию — по товарам (размеры свёрнуты), режим «в разрезе размеров» — галочка «в разрезе размеров» рядом с фильтрами этого отчёта.</p>
     </div>
     <div class="toolbar">
+      <div class="view-menu" id="ozPlacementArtsMenu">
+        <button type="button" class="btn" id="btnOzPlacementArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="ozPlacementArtsPanel"></div>
+      </div>
       <label class="chk"><input type="checkbox" id="ozPlacementRaw"> Строками</label>
       <label class="chk" data-oz-size-for="oz-placement" title="По умолчанию свод OZON показывает товар целиком: артикулы разных размеров свёрнуты в одну строку. Включите, чтобы видеть каждую карточку (артикул + размер) отдельной строкой. В режиме «Строками» переключатель не действует."><input type="checkbox" id="ozPlacementBySize"> в разрезе размеров</label>
       <button id="btnOzPlacementPull" class="btn">Загрузить из API</button>
@@ -1090,6 +1142,10 @@
       <p class="hint">Начисления Ozon по товарам (/v1/finance/accrual/by-day): продажа, комиссия, логистика и услуги по SKU-строкам; «прочее» (страховка, размещение и пр.) — без привязки к товару. Свод начислений по артикулам виден в «Прибыльность → Анализ Продаж OZON» колонками «Начисл.: …» и «На р/с (нач.)». Загружается через «Обновить базу» (шаг «Начисления») или кнопкой ниже.</p>
     </div>
     <div class="toolbar">
+      <div class="view-menu" id="ozAccrualArtsMenu">
+        <button type="button" class="btn" id="btnOzAccrualArts" title="Фильтр по списку: артикулы, баркоды, nmID WB или артикулы Ozon — из текста или Excel">Артикулы &#9662;</button>
+        <div class="view-menu-panel hidden" id="ozAccrualArtsPanel"></div>
+      </div>
       <button id="btnOzAccrualPull" class="btn">Загрузить из API</button>
       <span class="toolbar-right">
         <span id="ozAccrualTablePager"></span>
@@ -1514,7 +1570,7 @@
   </div>
 </div>
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=252"></script>
+  <script src="/static/app.js?v=253"></script>
   <div id="xyzDrillModal" class="xyz-modal hidden">
     <div class="xyz-modal-backdrop" id="xyzDrillBackdrop"></div>
     <div class="xyz-modal-dialog" role="dialog" aria-modal="true">

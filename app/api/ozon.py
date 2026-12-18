@@ -154,6 +154,7 @@ def api_ozon_accrual_rows(
     date_to: Optional[str] = None,
     bucket: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Строки начислений Ozon (ozon_accruals) за окно + итоги по корзинам.
@@ -172,6 +173,13 @@ def api_ozon_accrual_rows(
     if article_like:
         q = q.where(common_service.like_col(models.OzonAccrual.offer_id, article_like)
                     | common_service.like_col(models.OzonAccrual.base_article, article_like))
+    arts_cond, arts_meta = article_tokens_service.sql_filter(db, articles, [
+        models.OzonAccrual.offer_id,
+        models.OzonAccrual.base_article,
+        models.OzonAccrual.sku,
+    ])
+    if arts_cond is not None:
+        q = q.where(arts_cond)
     rows = db.execute(
         q.order_by(models.OzonAccrual.date.asc())
     ).scalars().all()
@@ -190,9 +198,12 @@ def api_ozon_accrual_rows(
     } for r in rows]
     df = pd.DataFrame(out) if out else pd.DataFrame()
     totals = _df_totals(df) if len(df) else {}
-    return {"rows": out, "count": len(out), "totals": totals,
+    resp = {"rows": out, "count": len(out), "totals": totals,
             "window": req_window(date_from, date_to),
             "detail_range": ozon_date_range(db, models.OzonAccrual)}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 @router.post("/ozon/detail")
@@ -245,6 +256,7 @@ def api_ozon_placement_rows(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     limit: int = 200,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -259,6 +271,13 @@ def api_ozon_placement_rows(
     if article_like:
         q = q.where(common_service.like_col(models.OzonPlacement.offer_id, article_like)
                     | common_service.like_col(models.OzonPlacement.base_article, article_like))
+    arts_cond, arts_meta = article_tokens_service.sql_filter(db, articles, [
+        models.OzonPlacement.offer_id,
+        models.OzonPlacement.base_article,
+        models.OzonPlacement.sku,
+    ])
+    if arts_cond is not None:
+        q = q.where(arts_cond)
     total = db.execute(select(func.count()).select_from(q.subquery())).scalar_one()
     rows = db.execute(
         q.order_by(models.OzonPlacement.date.asc(), models.OzonPlacement.offer_id.asc())
@@ -272,10 +291,13 @@ def api_ozon_placement_rows(
         "storage": float(r.storage or 0),
     } for r in rows]
     df = pd.DataFrame(out) if out else pd.DataFrame()
-    return {"rows": out, "total": int(total),
+    resp = {"rows": out, "total": int(total),
             "totals": _df_totals(df) if len(df) else {},
             "window": {"date_from": date_from or "", "date_to": date_to or ""},
             "detail_range": ozon_date_range(db, models.OzonPlacement)}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 @router.get("/ozon/placement-summary")
@@ -283,6 +305,7 @@ def api_ozon_placement_summary(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     by_size: int = 0,
     db: Session = Depends(get_db),
 ):
@@ -295,13 +318,22 @@ def api_ozon_placement_summary(
     by_size=1 — строка это артикул конкретного размера.
     """
     from_, to_ = _parse_window400(date_from, date_to)
-    out = _ozon_placement_agg(db, from_, to_, article_like, by_size=bool(by_size))
+    arts_cond, arts_meta = article_tokens_service.sql_filter(db, articles, [
+        models.OzonPlacement.offer_id,
+        models.OzonPlacement.base_article,
+        models.OzonPlacement.sku,
+    ])
+    out = _ozon_placement_agg(db, from_, to_, article_like, by_size=bool(by_size),
+                              articles_cond=arts_cond)
     df = pd.DataFrame(out) if out else pd.DataFrame()
-    return {"rows": out, "count": len(out),
+    resp = {"rows": out, "count": len(out),
             "totals": _df_totals(df, extra_skip=(
                 "days", "ops_count", "sizes_count", "offers_count")) if len(df) else {},
             "window": {"date_from": date_from or "", "date_to": date_to or ""},
             "detail_range": ozon_date_range(db, models.OzonPlacement)}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 @router.get("/ozon/detail-rows")

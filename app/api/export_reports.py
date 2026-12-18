@@ -159,11 +159,13 @@ def export_products(
     like: Optional[str] = None,
     sizes: int = 0,
     stocks: int = 0,
+    articles: Optional[str] = None,
     cols: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Экспорт каталога «Наш склад → Товары» в Excel по видимым колонкам."""
-    payload = api_products(like=like, sizes=sizes, stocks=stocks, db=db)
+    payload = api_products(like=like, sizes=sizes, stocks=stocks,
+                           articles=articles, db=db)
     df = pd.DataFrame(payload["rows"])
     if "tags" in df.columns:
         df["tags"] = df["tags"].map(lambda v: ", ".join(v) if isinstance(v, list) else v)
@@ -825,10 +827,11 @@ def export_sales(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     cols: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
-    payload = api_sales(marketplace, date_from, date_to, db)
+    payload = api_sales(marketplace, date_from, date_to, articles=articles, db=db)
     df = pd.DataFrame(payload["rows"])
     if article_like and not df.empty:
         keep = df["article"].str.lower().str.contains(

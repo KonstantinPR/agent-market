@@ -13,7 +13,7 @@ from io import BytesIO
 from typing import Iterable, Optional
 
 import pandas as pd
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import models
@@ -204,6 +204,26 @@ def resolve_filter(db: Session,
         "matched": len(up_all & up_found),
         "unmatched": sorted(up_all - up_found)[:50],
     }
+
+
+def sql_filter(db: Session, raw: Optional[str], columns) -> tuple[object, dict]:
+    """Условие «Артикулы ▾» для SQL-запроса по любым колонкам таблицы.
+
+    Возвращает ``(condition, meta)``. ``condition is None`` — списка нет,
+    фильтр не применяется. Пустой список даёт ``false()`` (ни одной строки),
+    как и остальные вкладки. В условие попадают и резолвленные наши артикулы
+    (баркоды/nmID/алиасы → article), и сами введённые значения: в карточках
+    и размещениях они могут быть вендор-кодом/SKU, а не нашим артикулом.
+    """
+    arts, meta = resolve_filter(db, raw)
+    if arts is None:
+        return None, {}
+    ups = {normalize_token(t).upper() for t in split_tokens(raw)}
+    allowed = set(arts) | ups
+    if not allowed:
+        return false(), meta
+    cols = [func.upper(func.cast(func.coalesce(c, ""), String)) for c in columns]
+    return or_(*[c.in_(allowed) for c in cols]), meta
 
 
 def filter_rows(rows, arts: Optional[set[str]]):

@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "252";
+const UI_VERSION = "253";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -196,6 +196,20 @@ const LS_KEYS = {
   "pricingArticles": "Список «Артикулы» в «Цены» (JSON)",
   "replenishArticles": "Список «Артикулы» в «Потребность в товаре» (JSON)",
   "packingArticles": "Список «Артикулы» в «Упаковочном листе» (JSON)",
+  "productArticles": "Список «Артикулы» в «Товарах» (JSON)",
+  "wbCardsArticles": "Список «Артикулы» в карточках WB (JSON)",
+  "ozCardsArticles": "Список «Артикулы» в карточках Ozon (JSON)",
+  "wbStockArticles": "Список «Артикулы» в остатках WB (JSON)",
+  "ozStockArticles": "Список «Артикулы» в остатках Ozon (JSON)",
+  "wbFunnelArticles": "Список «Артикулы» в воронке WB API (JSON)",
+  "wbSalesArticles": "Список «Артикулы» в продажах WB API (JSON)",
+  "ozRealArticles": "Список «Артикулы» в реализации Ozon (JSON)",
+  "wbPricesArticles": "Список «Артикулы» в ценах WB (JSON)",
+  "ozPricesArticles": "Список «Артикулы» в ценах Ozon (JSON)",
+  "wbStorageArticles": "Список «Артикулы» в хранении WB (JSON)",
+  "ozPlacementArticles": "Список «Артикулы» в размещении Ozon (JSON)",
+  "ozAccrualArticles": "Список «Артикулы» в начислениях Ozon (JSON)",
+  "salesArticles": "Список «Артикулы» в разделе «Продажи» (JSON)",
   "daterange-preset:*": "Пресет периода для пары дат: daterange-preset:<id элемента>",
   "dash-group-by": "Обзор: группировка строк таблицы (prefix/article)",
   "dash-table": "Обзор: вид таблицы (profit/revenue/…)",
@@ -4035,6 +4049,107 @@ const packingArtsMenu = makeArtsMenu({
   tab: "wh-packing", applyLabel: "Сформировать черновик",
 });
 
+// T-115: тот же «Артикулы ▾» в остальных табличных разделах. У каждого меню
+// свой LS-ключ (списки не смешиваются) и своя вкладка для «Применить».
+const productArtsMenu = makeArtsMenu({
+  key: "productArticles",
+  btnId: "btnProductsArts", menuId: "productsArtsMenu",
+  panelId: "productsArtsPanel", viewPanelId: "productsViewPanel",
+  tab: "products",
+});
+const wbCardsArtsMenu = makeArtsMenu({
+  key: "wbCardsArticles",
+  btnId: "btnWbCardsArts", menuId: "wbCardsArtsMenu",
+  panelId: "wbCardsArtsPanel", viewPanelId: "wbCardsViewPanel",
+  tab: "wb-cards",
+});
+const ozCardsArtsMenu = makeArtsMenu({
+  key: "ozCardsArticles",
+  btnId: "btnOzCardsArts", menuId: "ozCardsArtsMenu",
+  panelId: "ozCardsArtsPanel", viewPanelId: "ozCardsViewPanel",
+  tab: "oz-cards",
+});
+const wbStockArtsMenu = makeArtsMenu({
+  key: "wbStockArticles",
+  btnId: "btnWbStockArts", menuId: "wbStockArtsMenu",
+  panelId: "wbStockArtsPanel", viewPanelId: "wbStockViewPanel",
+  tab: "wb-stock",
+});
+const ozStockArtsMenu = makeArtsMenu({
+  key: "ozStockArticles",
+  btnId: "btnOzStockArts", menuId: "ozStockArtsMenu",
+  panelId: "ozStockArtsPanel", viewPanelId: "ozStockViewPanel",
+  tab: "oz-stock",
+});
+const wbFunnelArtsMenu = makeArtsMenu({
+  key: "wbFunnelArticles",
+  btnId: "btnWbFunnelArts", menuId: "wbFunnelArtsMenu",
+  panelId: "wbFunnelArtsPanel", viewPanelId: "wbFunnelViewPanel",
+  tab: "wb-funnel",
+});
+const wbSalesArtsMenu = makeArtsMenu({
+  key: "wbSalesArticles",
+  btnId: "btnWbSalesArts", menuId: "wbSalesArtsMenu",
+  panelId: "wbSalesArtsPanel", viewPanelId: "wbSalesViewPanel",
+  tab: "wb-sales",
+});
+const ozRealArtsMenu = makeArtsMenu({
+  key: "ozRealArticles",
+  btnId: "btnOzRealArts", menuId: "ozRealArtsMenu",
+  panelId: "ozRealArtsPanel", viewPanelId: "ozRealizationViewPanel",
+  tab: "oz-realization",
+});
+const wbPricesArtsMenu = makeArtsMenu({
+  key: "wbPricesArticles",
+  btnId: "btnWbPricesArts", menuId: "wbPricesArtsMenu",
+  panelId: "wbPricesArtsPanel", viewPanelId: "wbPricesViewPanel",
+  tab: "wb-prices",
+});
+const ozPricesArtsMenu = makeArtsMenu({
+  key: "ozPricesArticles",
+  btnId: "btnOzPricesArts", menuId: "ozPricesArtsMenu",
+  panelId: "ozPricesArtsPanel", viewPanelId: "ozPricesViewPanel",
+  tab: "oz-prices",
+});
+const wbStorageArtsMenu = makeArtsMenu({
+  key: "wbStorageArticles",
+  btnId: "btnWbStorageArts", menuId: "wbStorageArtsMenu",
+  panelId: "wbStorageArtsPanel", viewPanelId: "wbStorageViewPanel",
+  tab: "wb-storage",
+});
+const ozPlacementArtsMenu = makeArtsMenu({
+  key: "ozPlacementArticles",
+  btnId: "btnOzPlacementArts", menuId: "ozPlacementArtsMenu",
+  panelId: "ozPlacementArtsPanel", viewPanelId: "ozPlacementViewPanel",
+  tab: "oz-placement",
+});
+const ozAccrualArtsMenu = makeArtsMenu({
+  key: "ozAccrualArticles",
+  btnId: "btnOzAccrualArts", menuId: "ozAccrualArtsMenu",
+  panelId: "ozAccrualArtsPanel", viewPanelId: "ozAccrualViewPanel",
+  tab: "oz-accrual",
+});
+const salesArtsMenu = makeArtsMenu({
+  key: "salesArticles",
+  btnId: "btnSalesArts", menuId: "salesArtsMenu",
+  panelId: "salesArtsPanel", viewPanelId: "salesViewPanel",
+  tab: "sales",
+});
+
+// Единая обработка ответа: кнопка «Артикулы · N» и счётчик «распознано»
+// обновляются так же, как в детализациях и воронке прибыльности.
+function syncArtsMenu(menu, data) {
+  if (!data || !data.articles) return;
+  menu.setInfo(data.articles);
+  menu.updateButton();
+  menu.syncNote();
+}
+
+// Параметр списка для GET-запросов (пустой список не добавляет `articles`).
+function artsParam(menu) {
+  return menu.param() || undefined;
+}
+
 async function renderMarginDetail(p) {
   const compare = /compare=1/.test(p || "");
   const linked = /links=/.test(p || "");
@@ -4176,7 +4291,8 @@ function salesFooters(rows) {
 }
 
 async function renderSales(p) {
-  const data = await api("/sales" + p);
+  const data = await api("/sales" + p + (artsParam(salesArtsMenu) ? "&articles=" + encodeURIComponent(artsParam(salesArtsMenu)) : ""));
+  syncArtsMenu(salesArtsMenu, data);
   const headers = [
     { k: "date", label: "Дата", render: cellFmts.text },
     { k: "marketplace", label: "Маркетплейс", render: cellFmts.tag },
@@ -4192,7 +4308,7 @@ async function renderSales(p) {
     const q = e.target.value;
     draw(data.rows.filter((r) => likeMatchFields(q, [r.article, r.name])));
   };
-  $("#exportSales").href = "/api/export/sales" + p;
+  $("#exportSales").href = "/api/export/sales" + p + (artsParam(salesArtsMenu) ? "&articles=" + encodeURIComponent(artsParam(salesArtsMenu)) : "");
 }
 
 async function renderStocks(marketplace) {
@@ -6668,6 +6784,7 @@ function productsQs() {
   const stocksEl = document.getElementById("productsStocks");
   return qs({
     like: (likeEl && likeEl.value.trim()) || undefined,
+    articles: artsParam(productArtsMenu),
     sizes: sizesEl && sizesEl.checked ? 1 : undefined,
     stocks: stocksEl && stocksEl.checked ? 1 : undefined,
   });
@@ -6713,6 +6830,7 @@ async function renderProducts() {
     if (msg) msg.textContent = "";
     return;
   }
+  syncArtsMenu(productArtsMenu, data);
   if (msg) {
     msg.textContent = data.count
       ? "Товаров: " + fmt(data.count)
@@ -9270,6 +9388,7 @@ function cardsTotals(headers, rows) {
 
 async function renderCards(name) {
   const ids = cardIds(name);
+  const artsMenu = ids.mp === "ozon" ? ozCardsArtsMenu : wbCardsArtsMenu;
   const box = document.getElementById(ids.prefix + "Table");
   const likeEl = document.getElementById(ids.prefix + "Like");
   const msg = document.querySelector(ids.msgTable);
@@ -9330,9 +9449,11 @@ async function renderCards(name) {
       const data = await api("/cards" + qs({
         marketplace: ids.mp,
         like: q || undefined,
+        articles: artsParam(artsMenu),
         limit: st.limit,
         offset: st.rows.length,
       }));
+      syncArtsMenu(artsMenu, data);
       st.total = data.total || 0;
       if (st.rows.length === 0) st.rows = data.rows || [];
       else st.rows = st.rows.concat(data.rows || []);
@@ -9445,11 +9566,13 @@ async function renderWbFunnel() {
       date_from: p.date_from || undefined,
       date_to: p.date_to || undefined,
       article_like: like || undefined,
+      articles: artsParam(wbFunnelArtsMenu),
     }));
   } catch (err) {
     box.innerHTML = '<div class="empty">Не удалось загрузить воронку: ' + escapeHtml(err.message) + "</div>";
     return;
   }
+  syncArtsMenu(wbFunnelArtsMenu, data);
   const msg = statusEl();
   if (msg) msg.textContent = data.count ? "По артикулам: " + fmt(data.count) : "Нет данных в базе";
   const note = document.getElementById("wbFunnelBuyoutNote");
@@ -9555,11 +9678,12 @@ async function renderWbStocks() {
   const q = likeEl ? likeEl.value.trim() : "";
   let data;
   try {
-    data = await api("/stocks" + qs({ marketplace: "wb" }));
+    data = await api("/stocks" + qs({ marketplace: "wb", articles: artsParam(wbStockArtsMenu) }));
   } catch (err) {
     box.innerHTML = '<div class="empty">Не удалось загрузить остатки: ' + escapeHtml(err.message) + "</div>";
     return;
   }
+  syncArtsMenu(wbStockArtsMenu, data);
   let rows = data.rows || [];
   if (agg && agg.checked) {
     rows = aggregateStocks(rows);
@@ -9639,11 +9763,13 @@ async function renderWbPrices() {
   const q = likeEl ? likeEl.value.trim() : "";
   let data;
   try {
-    data = await api("/prices" + qs({ article_like: q || undefined }));
+    data = await api("/prices" + qs({ article_like: q || undefined,
+      articles: artsParam(wbPricesArtsMenu) }));
   } catch (err) {
     box.innerHTML = '<div class="empty">Не удалось загрузить цены: ' + escapeHtml(err.message) + "</div>";
     return;
   }
+  syncArtsMenu(wbPricesArtsMenu, data);
   let rows = data.rows || [];
   const agg = aggEl ? aggEl.checked : false;
   if (agg) rows = aggregatePrices(rows);
@@ -9662,11 +9788,12 @@ async function renderOzStocks() {
   const q = likeEl ? likeEl.value.trim() : "";
   let data;
   try {
-    data = await api("/stocks" + qs({ marketplace: "ozon" }));
+    data = await api("/stocks" + qs({ marketplace: "ozon", articles: artsParam(ozStockArtsMenu) }));
   } catch (err) {
     box.innerHTML = '<div class="empty">Не удалось загрузить остатки: ' + escapeHtml(err.message) + "</div>";
     return;
   }
+  syncArtsMenu(ozStockArtsMenu, data);
   let rows = data.rows || [];
   if (agg && agg.checked) {
     rows = aggregateStocks(rows);
@@ -9687,11 +9814,13 @@ async function renderOzPrices() {
   const q = likeEl ? likeEl.value.trim() : "";
   let data;
   try {
-    data = await api("/prices" + qs({ marketplace: "ozon", article_like: q || undefined }));
+    data = await api("/prices" + qs({ marketplace: "ozon", article_like: q || undefined,
+      articles: artsParam(ozPricesArtsMenu) }));
   } catch (err) {
     box.innerHTML = '<div class="empty">Не удалось загрузить цены: ' + escapeHtml(err.message) + "</div>";
     return;
   }
+  syncArtsMenu(ozPricesArtsMenu, data);
   let rows = data.rows || [];
   const agg = aggEl ? aggEl.checked : false;
   if (agg) rows = aggregatePrices(rows);
@@ -9711,12 +9840,14 @@ async function renderOzSales() {
   const q = { date_from: p.date_from || undefined, date_to: p.date_to || undefined };
   let data;
   try {
-    data = await api("/sales" + qs({ marketplace: "ozon", date_from: q.date_from, date_to: q.date_to }));
+    data = await api("/sales" + qs({ marketplace: "ozon", date_from: q.date_from,
+      date_to: q.date_to, articles: artsParam(ozRealArtsMenu) }));
   } catch (err) {
     box.innerHTML = '<div class="empty">Не удалось загрузить реализацию: ' + escapeHtml(err.message) + "</div>";
     setStatus("Ошибка: " + err.message, { error: true });
     return;
   }
+  syncArtsMenu(ozRealArtsMenu, data);
   let rows = data.rows || [];
   if (likeEl) {
     const s = likeEl.value.trim().toLowerCase();
@@ -9759,11 +9890,13 @@ async function renderWbStorage() {
   const q = likeEl ? likeEl.value.trim() : "";
   let data;
   try {
-    data = await api("/storage-cost" + qs({ article_like: q || undefined }));
+    data = await api("/storage-cost" + qs({ article_like: q || undefined,
+      articles: artsParam(wbStorageArtsMenu) }));
   } catch (err) {
     box.innerHTML = '<div class="empty">Не удалось загрузить хранение: ' + escapeHtml(err.message) + "</div>";
     return;
   }
+  syncArtsMenu(wbStorageArtsMenu, data);
   const msg = statusEl();
   if (msg) {
     const when = data.updated_at ? " · срез: " + data.updated_at : "";
@@ -9792,11 +9925,13 @@ async function renderWbSales() {
       marketplace: "wb",
       date_from: p.date_from || undefined,
       date_to: p.date_to || undefined,
+      articles: artsParam(wbSalesArtsMenu),
     }));
   } catch (err) {
     box.innerHTML = '<div class="empty">Не удалось загрузить продажи: ' + escapeHtml(err.message) + "</div>";
     return;
   }
+  syncArtsMenu(wbSalesArtsMenu, data);
   let rows = data.rows || [];
   if (likeEl) {
     const q = likeEl.value.trim().toLowerCase();
@@ -10209,8 +10344,10 @@ async function renderOzPlacement() {
         date_from: p.date_from || undefined,
         date_to: p.date_to || undefined,
         article_like: q || undefined,
+        articles: artsParam(ozPlacementArtsMenu),
         limit: 500,
       }));
+      syncArtsMenu(ozPlacementArtsMenu, data);
       const rows = data.rows || [];
       if (!rows.length) {
         setStatus(emptyPeriodReason(data, "размещения Ozon",
@@ -10223,7 +10360,9 @@ async function renderOzPlacement() {
         date_from: p.date_from || undefined,
         date_to: p.date_to || undefined,
         article_like: q || undefined,
+        articles: artsParam(ozPlacementArtsMenu),
       })));
+      syncArtsMenu(ozPlacementArtsMenu, data);
       const rows = data.rows || [];
       if (!rows.length && !data.count) {
         setStatus(emptyPeriodReason(data, "размещения Ozon",
@@ -10249,6 +10388,7 @@ function ozPlacementExportUrl() {
     date_from: p.date_from || undefined,
     date_to: p.date_to || undefined,
     article_like: q || undefined,
+    articles: artsParam(ozPlacementArtsMenu),
   });
   const p2 = raw ? base : ozBySizeParam("oz-placement", base);
   const cp = colViewParam("oz-placement");
@@ -10350,7 +10490,9 @@ async function renderOzAccrual() {
     const data = await api("/ozon/accrual-rows" + qs({
       date_from: p.date_from || undefined,
       date_to: p.date_to || undefined,
+      articles: artsParam(ozAccrualArtsMenu),
     }));
+    syncArtsMenu(ozAccrualArtsMenu, data);
     const rows = data.rows || [];
     if (!rows.length && !data.count) {
       setStatus(emptyPeriodReason(data, "начислений Ozon",
@@ -10370,7 +10512,8 @@ async function renderOzAccrual() {
 
 function ozAccrualExportUrl() {
   const p = paneDates();
-  const q = qs({ date_from: p.date_from || undefined, date_to: p.date_to || undefined });
+  const q = qs({ date_from: p.date_from || undefined, date_to: p.date_to || undefined,
+    articles: artsParam(ozAccrualArtsMenu) });
   const cp = colViewParam("oz-accrual");
   return "/api/export/ozon/accrual-rows" + q + (cp ? (q ? "&" : "?") + cp : "");
 }
@@ -10406,11 +10549,13 @@ function wbViewExportUrl() {
   const p = paneDates();
   switch (currentTab) {
     case "wb-cards":
-      return "/api/export/wb/cards" + qs({ marketplace: "wb", like: wbLikeVal("wbCardsLike") || undefined })
+      return "/api/export/wb/cards" + qs({ marketplace: "wb", like: wbLikeVal("wbCardsLike") || undefined,
+        articles: artsParam(wbCardsArtsMenu) })
         + (colViewParam("wb-cards") ? "&" + colViewParam("wb-cards") : "");
     case "wb-stock": {
       const agg = document.getElementById("wbStockAgg");
-      const q = qs({ marketplace: "wb", by_size: agg && agg.checked ? 0 : 1 });
+      const q = qs({ marketplace: "wb", by_size: agg && agg.checked ? 0 : 1,
+        articles: artsParam(wbStockArtsMenu) });
       const cp = colViewParam("wb-stock");
       return "/api/export/wb/stock" + q + (cp ? "&" + cp : "");
     }
@@ -10419,6 +10564,7 @@ function wbViewExportUrl() {
         date_from: f.date_from || undefined,
         date_to: f.date_to || undefined,
         article_like: wbLikeVal("wbFunnelLike") || undefined,
+        articles: artsParam(wbFunnelArtsMenu),
       });
       const cp = colViewParam("wb-funnel");
       return "/api/export/wb/funnel" + q + (cp ? "&" + cp : "");
@@ -10429,33 +10575,39 @@ function wbViewExportUrl() {
         date_from: p.date_from || undefined,
         date_to: p.date_to || undefined,
         article_like: wbLikeVal("wbSalesLike") || undefined,
+        articles: artsParam(wbSalesArtsMenu),
       });
       const cp = colViewParam("wb-sales");
       return "/api/export/sales" + q + (cp ? "&" + cp : "");
     }
     case "wb-prices": {
-      const q = qs({ article_like: wbLikeVal("wbPricesLike") || undefined });
+      const q = qs({ article_like: wbLikeVal("wbPricesLike") || undefined,
+        articles: artsParam(wbPricesArtsMenu) });
       const cp = colViewParam("wb-prices", null, "base");
       return "/api/export/wb/prices" + q + (cp ? "&" + cp : "");
     }
     case "wb-storage": {
-      const q = qs({ article_like: wbLikeVal("wbStorageLike") || undefined });
+      const q = qs({ article_like: wbLikeVal("wbStorageLike") || undefined,
+        articles: artsParam(wbStorageArtsMenu) });
       const cp = colViewParam("wb-storage");
       return "/api/export/wb/storage" + q + (cp ? "&" + cp : "");
     }
     case "wb-detail":
       return wbDetailExportUrl();
     case "oz-cards":
-      return "/api/export/wb/cards" + qs({ marketplace: "ozon", like: wbLikeVal("ozCardsLike") || undefined })
+      return "/api/export/wb/cards" + qs({ marketplace: "ozon", like: wbLikeVal("ozCardsLike") || undefined,
+        articles: artsParam(ozCardsArtsMenu) })
         + (colViewParam("oz-cards") ? "&" + colViewParam("oz-cards") : "");
     case "oz-stock": {
       const agg = document.getElementById("ozStockAgg");
-      const q = qs({ marketplace: "ozon", by_size: agg && agg.checked ? 0 : 1 });
+      const q = qs({ marketplace: "ozon", by_size: agg && agg.checked ? 0 : 1,
+        articles: artsParam(ozStockArtsMenu) });
       const cp = colViewParam("oz-stock");
       return "/api/export/wb/stock" + q + (cp ? "&" + cp : "");
     }
     case "oz-prices": {
-      const q = qs({ marketplace: "ozon", article_like: wbLikeVal("ozPricesLike") || undefined });
+      const q = qs({ marketplace: "ozon", article_like: wbLikeVal("ozPricesLike") || undefined,
+        articles: artsParam(ozPricesArtsMenu) });
       const cp = colViewParam("oz-prices", null, "base");
       return "/api/export/wb/prices" + q + (cp ? "&" + cp : "");
     }
@@ -10465,6 +10617,7 @@ function wbViewExportUrl() {
         date_from: p.date_from || undefined,
         date_to: p.date_to || undefined,
         article_like: wbLikeVal("ozRealLike") || undefined,
+        articles: artsParam(ozRealArtsMenu),
       });
       const cp = colViewParam("oz-realization");
       return "/api/export/sales" + q + (cp ? "&" + cp : "");
@@ -15973,6 +16126,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   pricingArtsMenu.init();
   replenishArtsMenu.init();
   packingArtsMenu.init();
+  for (const m of [productArtsMenu, wbCardsArtsMenu, ozCardsArtsMenu,
+                   wbStockArtsMenu, ozStockArtsMenu, wbFunnelArtsMenu,
+                   wbSalesArtsMenu, ozRealArtsMenu, wbPricesArtsMenu,
+                   ozPricesArtsMenu, wbStorageArtsMenu, ozPlacementArtsMenu,
+                   ozAccrualArtsMenu, salesArtsMenu]) m.init();
   initPackingSettings();
   initReplenishWishMenu();
   const btnExportMarginDetail = $("#exportMarginDetail");

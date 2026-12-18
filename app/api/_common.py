@@ -394,6 +394,7 @@ def api_sales(
     marketplace: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    articles: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     from_, to_ = _parse_window400(date_from, date_to)
@@ -418,6 +419,10 @@ def api_sales(
     )
     if marketplace:
         query = query.where(models.Marketplace.code == marketplace)
+    arts_cond, arts_meta = article_tokens_service.sql_filter(
+        db, articles, [models.Sale.article])
+    if arts_cond is not None:
+        query = query.where(arts_cond)
 
     rows = [
         {
@@ -432,7 +437,10 @@ def api_sales(
         for r in db.execute(query)
     ]
     _t = _df_totals(pd.DataFrame(rows)) if rows else {}
-    return {"rows": rows, "count": len(rows), "date_from": str(from_), "date_to": str(to_), "totals": _t}
+    resp = {"rows": rows, "count": len(rows), "date_from": str(from_), "date_to": str(to_), "totals": _t}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 @router.get("/funnel")
@@ -440,6 +448,7 @@ def api_funnel(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Строки воронки продаж WB из funnel_metric.
@@ -450,6 +459,8 @@ def api_funnel(
     В ответе date_from/date_to — запрошенный период, snapshot_from/snapshot_to —
     фактически показанный срез, matched — совпали ли они.
     """
+    arts_cond, arts_meta = article_tokens_service.sql_filter(
+        db, articles, [models.FunnelMetric.article, models.FunnelMetric.nm_id])
     latest_win = db.execute(
         select(models.FunnelMetric.date_from, models.FunnelMetric.date_to)
         .order_by(models.FunnelMetric.date_to.desc(), models.FunnelMetric.date_from.desc())
@@ -537,6 +548,8 @@ def api_funnel(
         )
         if article_like:
             q = q.where(common_service.like_col(models.FunnelMetric.article, article_like))
+        if arts_cond is not None:
+            q = q.where(arts_cond)
         out_cols = [
             "date_from", "date_to", "nm_id", "article", "name",
             "views", "opens", "adds", "orders", "cancelled", "buyouts",
@@ -577,17 +590,21 @@ def api_funnel(
         rows = snapshot_rows(latest_win[0], latest_win[1])
     for r in rows:
         funnel_service.flatten_past_dy(r)
-    return {"rows": rows, "count": len(rows),
+    resp = {"rows": rows, "count": len(rows),
             "date_from": str(requested[0]) if requested else str(from_),
             "date_to": str(requested[1]) if requested else str(to_),
             "snapshot_from": str(from_), "snapshot_to": str(to_),
             "matched": bool(requested) and (from_, to_) == (requested[0], requested[1]),
             "totals": _df_totals(pd.DataFrame(rows)) if rows else {}}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 @router.get("/stocks")
 def api_stocks(
     marketplace: Optional[str] = None,
+    articles: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     latest_q = select(func.max(models.Stock.date))
@@ -620,6 +637,10 @@ def api_stocks(
     )
     if marketplace:
         query = query.where(models.Marketplace.code == marketplace)
+    arts_cond, arts_meta = article_tokens_service.sql_filter(
+        db, articles, [models.Stock.article, models.Stock.barcode, models.Stock.chrt_id])
+    if arts_cond is not None:
+        query = query.where(arts_cond)
 
     rows = [
         {
@@ -637,13 +658,17 @@ def api_stocks(
         }
         for r in db.execute(query)
     ]
-    return {"date": str(latest), "rows": rows, "count": len(rows)}
+    resp = {"date": str(latest), "rows": rows, "count": len(rows)}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 @router.get("/prices")
 def api_prices(
     marketplace: str = "wb",
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Срез текущих цен/скидок из price_snapshots (последняя загрузка)."""
@@ -669,6 +694,10 @@ def api_prices(
     )
     if article_like:
         q = q.where(common_service.like_col(models.PriceSnapshot.article, article_like))
+    arts_cond, arts_meta = article_tokens_service.sql_filter(
+        db, articles, [models.PriceSnapshot.article, models.PriceSnapshot.nm_id])
+    if arts_cond is not None:
+        q = q.where(arts_cond)
     rows = [
         {
             "article": r.article, "nm_id": str(r.nm_id or ""),
@@ -681,12 +710,16 @@ def api_prices(
         for r in db.execute(q)
     ]
     updated = db.scalar(select(func.max(models.PriceSnapshot.updated_at)))
-    return {"rows": rows, "count": len(rows), "updated_at": str(updated or "")}
+    resp = {"rows": rows, "count": len(rows), "updated_at": str(updated or "")}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 @router.get("/storage-cost")
 def api_storage_cost(
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Срез стоимости хранения WB из storage_costs (последняя загрузка)."""
@@ -711,6 +744,10 @@ def api_storage_cost(
     )
     if article_like:
         q = q.where(common_service.like_col(models.StorageCost.article, article_like))
+    arts_cond, arts_meta = article_tokens_service.sql_filter(
+        db, articles, [models.StorageCost.article, models.StorageCost.nm_id])
+    if arts_cond is not None:
+        q = q.where(arts_cond)
     rows = [
         {
             "nm_id": r.nm_id, "article": r.article, "name": str(r.name or ""),
@@ -723,7 +760,10 @@ def api_storage_cost(
         for r in db.execute(q)
     ]
     updated = db.scalar(select(func.max(models.StorageCost.updated_at)))
-    return {"rows": rows, "count": len(rows), "updated_at": str(updated or "")}
+    resp = {"rows": rows, "count": len(rows), "updated_at": str(updated or "")}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 def _catalog_size_map(db: Session) -> dict:
@@ -923,6 +963,7 @@ def api_products(
     like: Optional[str] = None,
     sizes: int = 0,
     stocks: int = 0,
+    articles: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Каталог «Наш склад → Товары».
@@ -948,6 +989,14 @@ def api_products(
                  or common_service.like_match(p.brand, like)
                  or common_service.like_match(p.barcode, like)
                  or common_service.like_match(p.subject, like)]
+    arts, arts_meta = article_tokens_service.resolve_filter(db, articles)
+    if arts is not None:
+        ups = {article_tokens_service.normalize_token(t).upper()
+               for t in article_tokens_service.split_tokens(articles)}
+        allowed = set(arts) | ups
+        prods = [p for p in prods
+                 if article_tokens_service.normalize_token(p.article).upper() in allowed
+                 or article_tokens_service.normalize_token(p.barcode).upper() in allowed]
     size_map = _catalog_size_map(db)
     tags = _catalog_tags(db)
     mp_stock: dict = {}
@@ -1028,7 +1077,10 @@ def api_products(
             totals["received"] = sum(r["received"] for r in rows)
             totals["shipped"] = sum(r["shipped"] for r in rows)
             totals["stock_value"] = sum(r["stock_value"] for r in rows)
-    return {"rows": rows, "count": len(rows), "price_settings": settings, "totals": totals}
+    resp = {"rows": rows, "count": len(rows), "price_settings": settings, "totals": totals}
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 _REPLENISH_EXPORT = export_cols("_REPLENISH_EXPORT")
@@ -1074,6 +1126,7 @@ _MAX_CARDS_UPLOAD = 100 * 1024 * 1024  # 100 МБ
 def api_cards(
     marketplace: str = "wb",
     like: Optional[str] = None,
+    articles: Optional[str] = None,
     limit: int = 300,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -1096,6 +1149,14 @@ def api_cards(
                 like,
             )
         )
+    arts_cond, arts_meta = article_tokens_service.sql_filter(db, articles, [
+        models.MarketplaceCard.vendor_code,
+        models.MarketplaceCard.nm_id,
+        models.MarketplaceCard.barcode,
+        models.MarketplaceCard.base_article,
+    ])
+    if arts_cond is not None:
+        base_where.append(arts_cond)
     total = db.scalar(
         select(func.count(func.distinct(models.MarketplaceCard.id)))
         .select_from(models.MarketplaceCard)
@@ -1113,7 +1174,7 @@ def api_cards(
         .offset(offset)
     )
     rows = db.execute(q).scalars().all()
-    return {
+    resp = {
         "marketplace": marketplace,
         "total": total,
         "count": len(rows),
@@ -1136,6 +1197,9 @@ def api_cards(
             for r in rows
         ],
     }
+    if arts_meta:
+        resp["articles"] = arts_meta
+    return resp
 
 
 # ---------------------------------------------------------------------------
@@ -1175,7 +1239,8 @@ OZON_PLACEMENT_SUMMARY_RU_COLUMNS = export_cols("OZON_PLACEMENT_SUMMARY_RU_COLUM
 OZON_CASHFLOW_RU_COLUMNS = export_cols("OZON_CASHFLOW_RU_COLUMNS")
 
 
-def _ozon_placement_agg(db, from_, to_, article_like=None, by_size=False) -> list:
+def _ozon_placement_agg(db, from_, to_, article_like=None, by_size=False,
+                        articles_cond=None) -> list:
     """Свод размещений Ozon по товару (или по артикулу размера).
 
     Общая часть для /ozon/placement-summary и экспорта, чтобы by_size и
@@ -1189,6 +1254,8 @@ def _ozon_placement_agg(db, from_, to_, article_like=None, by_size=False) -> lis
     if article_like:
         q = q.where(common_service.like_col(models.OzonPlacement.offer_id, article_like)
                     | common_service.like_col(models.OzonPlacement.base_article, article_like))
+    if articles_cond is not None:
+        q = q.where(articles_cond)
     rows = list(db.execute(q).scalars().all())
     omap = ozon_article.build_offer_map(
         db, offers={(r.offer_id or "").strip() for r in rows})

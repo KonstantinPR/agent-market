@@ -16,6 +16,7 @@ def export_ozon_accrual_rows(
     date_to: Optional[str] = None,
     bucket: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     cols: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
@@ -30,6 +31,13 @@ def export_ozon_accrual_rows(
     if article_like:
         q = q.where(common_service.like_col(models.OzonAccrual.offer_id, article_like)
                     | common_service.like_col(models.OzonAccrual.base_article, article_like))
+    arts_cond, _ = article_tokens_service.sql_filter(db, articles, [
+        models.OzonAccrual.offer_id,
+        models.OzonAccrual.base_article,
+        models.OzonAccrual.sku,
+    ])
+    if arts_cond is not None:
+        q = q.where(arts_cond)
     rows = db.execute(
         q.order_by(models.OzonAccrual.date.asc())
     ).scalars().all()
@@ -102,12 +110,19 @@ def export_ozon_placement_summary(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     by_size: int = 0,
     cols: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     from_, to_ = _parse_window400(date_from, date_to)
-    out = _ozon_placement_agg(db, from_, to_, article_like, by_size=bool(by_size))
+    arts_cond, _ = article_tokens_service.sql_filter(db, articles, [
+        models.OzonPlacement.offer_id,
+        models.OzonPlacement.base_article,
+        models.OzonPlacement.sku,
+    ])
+    out = _ozon_placement_agg(db, from_, to_, article_like, by_size=bool(by_size),
+                              articles_cond=arts_cond)
     df = pd.DataFrame(out) if out else pd.DataFrame()
     df, ru = excel_io.project_export(df, OZON_PLACEMENT_SUMMARY_RU_COLUMNS, cols)
     df = df.rename(columns=ru)
@@ -124,6 +139,7 @@ def export_ozon_placement_rows(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     cols: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
@@ -136,6 +152,13 @@ def export_ozon_placement_rows(
     if article_like:
         q = q.where(common_service.like_col(models.OzonPlacement.offer_id, article_like)
                     | common_service.like_col(models.OzonPlacement.base_article, article_like))
+    arts_cond, _ = article_tokens_service.sql_filter(db, articles, [
+        models.OzonPlacement.offer_id,
+        models.OzonPlacement.base_article,
+        models.OzonPlacement.sku,
+    ])
+    if arts_cond is not None:
+        q = q.where(arts_cond)
     rows = db.execute(
         q.order_by(models.OzonPlacement.date.asc(), models.OzonPlacement.offer_id.asc())
     ).scalars().all()

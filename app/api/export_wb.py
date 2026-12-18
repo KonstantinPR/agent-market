@@ -110,12 +110,14 @@ def export_wb_detail_rows(
 def export_wb_cards(
     marketplace: str = "wb",
     like: Optional[str] = None,
+    articles: Optional[str] = None,
     limit: int = 5000,
     cols: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Экспорт карточек WB из БД (marketplace_cards) в Excel."""
-    payload = api_cards(marketplace=marketplace, like=like, limit=limit, offset=0, db=db)
+    payload = api_cards(marketplace=marketplace, like=like, articles=articles,
+                        limit=limit, offset=0, db=db)
     df = pd.DataFrame(payload["rows"], columns=[
         "chrt_id", "nm_id", "vendor_code", "brand", "subject", "size", "barcode",
         "volume_l", "composition", "name",
@@ -129,6 +131,7 @@ def export_wb_cards(
 def export_wb_stock(
     marketplace: str = "wb",
     by_size: int = 1,
+    articles: Optional[str] = None,
     cols: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
@@ -136,7 +139,7 @@ def export_wb_stock(
 
     by_size=1 — по размерам (как таблица по умолчанию); иначе агрегат по артикулу+склад.
     """
-    payload = api_stocks(marketplace=marketplace, db=db)
+    payload = api_stocks(marketplace=marketplace, articles=articles, db=db)
     recs = payload["rows"]
     if not by_size:
         agg = {}
@@ -172,9 +175,11 @@ def export_wb_stock(
 
 @router.get("/export/wb/prices")
 def export_wb_prices(marketplace: str = "wb", article_like: Optional[str] = None,
+                     articles: Optional[str] = None,
                      cols: Optional[str] = None, db: Session = Depends(get_db)):
     """Экспорт текущих цен/скидок (price_snapshots) в Excel."""
-    payload = api_prices(marketplace=marketplace, article_like=article_like, db=db)
+    payload = api_prices(marketplace=marketplace, article_like=article_like,
+                         articles=articles, db=db)
     df = pd.DataFrame(payload["rows"], columns=[
         "article", "nm_id", "size", "name", "price", "discounted_price", "discount",
     ])
@@ -185,10 +190,11 @@ def export_wb_prices(marketplace: str = "wb", article_like: Optional[str] = None
 
 
 @router.get("/export/wb/storage")
-def export_wb_storage(article_like: Optional[str] = None, cols: Optional[str] = None,
+def export_wb_storage(article_like: Optional[str] = None,
+                      articles: Optional[str] = None, cols: Optional[str] = None,
                       db: Session = Depends(get_db)):
     """Экспорт стоимости хранения WB (storage_costs) в Excel."""
-    payload = api_storage_cost(article_like=article_like, db=db)
+    payload = api_storage_cost(article_like=article_like, articles=articles, db=db)
     df = pd.DataFrame(payload["rows"], columns=[
         "nm_id", "article", "name", "barcodes_count", "volume", "storage_price",
         "warehouse_price",
@@ -203,11 +209,13 @@ def export_wb_funnel(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     article_like: Optional[str] = None,
+    articles: Optional[str] = None,
     cols: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Экспорт воронки продаж WB (funnel_metric) в Excel."""
-    payload = api_funnel(date_from=date_from, date_to=date_to, article_like=article_like, db=db)
+    payload = api_funnel(date_from=date_from, date_to=date_to,
+                         article_like=article_like, articles=articles, db=db)
     df = pd.DataFrame(payload["rows"])
     df, ru = excel_io.project_export(df, export_cols("export_wb_funnel"), cols)
     df = df.rename(columns=ru)
