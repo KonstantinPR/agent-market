@@ -135,6 +135,20 @@ def _ean13_png(code: str) -> bytes:
     return rv.getvalue()
 
 
+def _dm_caption_lines(code: str) -> list[str]:
+    """Подпись под матрицей.
+
+    Для полного КМ «Честного знака» (85 символов, разделённых GS) режем по
+    application identifier: ``01+GTIN`` / ``21+серийник`` / ``91+код проверки``.
+    Старый 31-символьный код остаётся на прежних слайсах — совместимость с
+    уже сохранёнными бирками не ломаем.
+    """
+    parts = code.split("\x1d")
+    if len(parts) == 3 and parts[0].startswith("01") and len(parts[0]) >= 16:
+        return [parts[0][:16], parts[0][16:][:18], parts[1][:18]]
+    return [code[a:b] for a, b in DM_CAPTION_SLICES]
+
+
 def _datamatrix_png(code: str, note: str = "") -> bytes:
     from PIL import Image, ImageDraw
     from pylibdmtx.pylibdmtx import encode
@@ -145,7 +159,7 @@ def _datamatrix_png(code: str, note: str = "") -> bytes:
     dm = dm.resize((dm.width * DM_SCALE, dm.height * DM_SCALE), Image.NEAREST)
     width, height = dm.size
 
-    caption = [code[a:b] for a, b in DM_CAPTION_SLICES]
+    caption = _dm_caption_lines(code)
     pad_x, pad_top = DM_QUIET, 40
     pad_bottom = DM_CAPTION_PAD + DM_LINE_STEP * len(caption) + DM_BOTTOM_MARGIN
     canvas = Image.new("RGB", (width + 2 * pad_x, pad_top + height + pad_bottom), (255, 255, 255))

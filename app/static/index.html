@@ -522,7 +522,15 @@
         <button id="whRToDisk" class="btn" title="Сформировать тот же список документов и загрузить его в папку «Наш склад» (в настроенной папке отчётов) на Яндекс.Диске">Загрузить на диск</button>
       </span>
     </div>
-    <p class="hint">Приход товара. Файл = пачка накладных: Дата | № документа | Контрагент | Артикул | Кол-во | Цена. Строки с одинаковыми №+дата+контрагент — один документ; повторная загрузка обновит документы.</p>
+    <p class="hint">Приход товара. Файл = пачка накладных: Дата | № документа | Контрагент | Артикул | Кол-во | Цена. Строки с одинаковыми №+дата+контрагент — один документ; повторная загрузка обновит документы. Для ЧЗ используйте обычный приход с контрагентом «Инвентаризация» и кнопку «Подготовить ЧЗ» в строке документа.</p>
+    <div class="toolbar toolbar-compact" id="whRMarkingBar">
+      <input type="file" id="whRCodesFile" class="hidden" accept=".csv,.txt,.xlsx">
+      <button id="whRCodesImport" class="btn" title="Загрузить файл кодов «Честного знака» от фирмы: 3 строки на код (01/91/92). Коды сохраняются в БД; партия НЕ создаётся автоматически">Импорт кодов ЧЗ</button>
+      <button id="whRCodesPrint" class="btn" title="Напечатать свободные коды ЧЗ (или коды выбранной партии) в ZIP с Data Matrix 210×300">Печать кодов ЧЗ</button>
+      <button id="whRBatchesRefresh" class="btn" title="Показать партии ЧЗ, созданные кнопкой «Подготовить ЧЗ»">Партии ЧЗ</button>
+      <span id="whRCodesMsg" class="hint"></span>
+    </div>
+    <div class="table-wrap" id="whRBatches"></div>
     <div class="table-wrap" id="whRTable"></div>
     <div class="table-wrap" id="whRDetail"></div>
   </section>
@@ -1570,7 +1578,7 @@
   </div>
 </div>
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/app.js?v=254"></script>
+  <script src="/static/app.js?v=255"></script>
   <div id="xyzDrillModal" class="xyz-modal hidden">
     <div class="xyz-modal-backdrop" id="xyzDrillBackdrop"></div>
     <div class="xyz-modal-dialog" role="dialog" aria-modal="true">

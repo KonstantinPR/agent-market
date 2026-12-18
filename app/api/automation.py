@@ -15,6 +15,7 @@ from app.services import img_crop_center as center_service
 from app.services import img_cropper as crop_service
 from app.services import img_cutout as cutout_service
 from app.services import img_foldering as foldering_service
+from app.services import marking as marking_service
 from app.services import names_multiply as names_service
 from app.services import photo_rename as rename_service
 
@@ -95,7 +96,10 @@ def _parse_barcodes_file(name: str, data: bytes) -> list[str]:
     if low.endswith((".xlsx", ".xlsm")):
         df = excel_io.read_excel_bytes(data)
     elif low.endswith((".csv", ".tsv")):
-        df = pd.read_csv(BytesIO(data), sep=None, engine="python", header=None, dtype=str)
+        # T-116: файл кодов фирмы — 3 строки на код, внутри есть «,» «;» «"».
+        # Не разбираем как CSV: склеиваем группы через GS как при импорте в БД.
+        return marking_service.split_code_lines(
+            data.decode("utf-8-sig", errors="replace"))
     else:
         # txt: каждая строка — цельный код; пробелы и запятые внутри кода сохраняются.
         text = data.decode("utf-8-sig", errors="replace")
@@ -114,10 +118,9 @@ async def _load_barcodes(text: str, upfile) -> list[str]:
     содержать пробелы, запятые и прочие разделители (GS1/Честный знак)."""
     codes: list[str] = []
     text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
-    for line in text.split("\n"):
-        line = line.strip()
-        if line:
-            codes.append(line)
+    # T-116: 3 строки на код склеиваются через GS; одиночные строки остаются
+    # как есть (старое поведение textarea не ломается).
+    codes.extend(marking_service.split_code_lines(text))
 
     if upfile is not None:
         data = await upfile.read()

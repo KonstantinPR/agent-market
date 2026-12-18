@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
 """T-116: GTIN и разбор кодов маркировки «Честный знак»."""
+from datetime import date
+
+from openpyxl import Workbook, load_workbook
+
 from app import models
 from app.services import marking
 
@@ -87,3 +91,86 @@ def test_backfill_gtin_keeps_existing_values(db):
     assert db.get(models.Product, "A-1").gtin == GTIN
     assert db.get(models.Product, "A-2").gtin == "12345678901234"
     assert db.query(models.ProductSize).one().gtin == GTIN
+
+
+def _receipt(db):
+    cp = models.Counterparty(name="Инвентаризация")
+    db.add(cp)
+    db.flush()
+    doc = models.WarehouseDoc(doc_type="receipt", doc_num="ИНВ-1",
+                              doc_date=date(2026, 12, 18), counterparty_id=cp.id)
+    doc.items.append(models.WarehouseDocItem(
+        article="A-1", name="Галстук", barcode="2001", size="46",
+        quantity=10, price=350.0))
+    db.add(doc)
+    db.commit()
+    return doc
+
+
+def test_request_rows_uses_size_gtin_fallback(db):
+    db.add_all([
+        models.Product(article="A-1", name="Галстук", brand="Бренд",
+                       barcode="2001", gtin=GTIN, composition="полиэстер 100%"),
+        models.ProductSize(article="A-1", size="46", barcode="3001"),
+    ])
+    doc = _receipt(db)
+    rows = marking.request_rows(db, doc.id)
+    assert len(rows) == 1
+    assert rows[0]["gtin"] == GTIN
+    assert rows[0]["article"] == "A-1"
+    assert rows[0]["quantity"] == 10
+    assert rows[0]["composition"] == "полиэстер 100%"
+
+
+def test_build_request_xlsx_keeps_template_and_writes_gtin_as_text(db, tmp_path, monkeypatch):
+    db.add(models.Product(article="A-1", name="Галстук", gtin=GTIN,
+                          composition="полиэстер 100%"))
+    doc = _receipt(db)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = marking.REQUEST_SHEET
+    ws.cell(row=16, column=2, value="04600000000000")  # пример — должен исчезнуть
+    ws.cell(row=16, column=10, value="ГАЛСТУК")
+    ws.cell(row=16, column=4, value="=IF(J16=\"\",\"\",1)")  # формула — остаётся
+    wb.create_sheet("СПРАВОЧНИК ВИД ТОВАРА")
+    tpl = tmp_path / "template.xlsx"
+    wb.save(tpl)
+    monkeypatch.setenv(marking.TEMPLATE_ENV, str(tpl))
+
+    buf = marking.build_request_xlsx(db, doc.id)
+    result = load_workbook(buf)
+    assert result.sheetnames == [marking.REQUEST_SHEET, "СПРАВОЧНИК ВИД ТОВАРА"]
+    ws = result[marking.REQUEST_SHEET]
+    assert ws.cell(row=16, column=2).value == GTIN
+    assert ws.cell(row=16, column=2).number_format == "@"
+    assert ws.cell(row=16, column=3).value == 10
+    assert ws.cell(row=16, column=8).value == "Артикул"
+    assert ws.cell(row=16, column=9).value == "A-1"
+    assert ws.cell(row=16, column=10).value is None  # пример из шаблона убран
+    assert ws.cell(row=16, column=4).value == '=IF(J16="","",1)'
+
+
+def test_create_batches_is_idempotent_and_import_attaches_explicitly(db):
+    db.add(models.Product(article="A-1", name="Галстук", gtin=GTIN))
+    doc = _receipt(db)
+    batches = marking.create_batches(db, doc.id)
+    assert len(batches) == 1
+    assert batches[0].gtin == GTIN
+    assert batches[0].quantity == 10
+    assert len(marking.create_batches(db, doc.id)) == 1
+
+    raw = "\n".join([
+        "01" + GTIN + "21" + SERIAL,
+        "91" + CHECK,
+        "92" + CRYPTO,
+    ])
+    res = marking.import_codes(db, raw, source_file="codes.csv")
+    assert res["added"] == 1
+    assert marking.import_codes(db, raw)["duplicates"] == 1
+    assert db.query(models.MarkingCode).one().batch_id is None
+
+    attached = marking.attach_codes(db, batches[0].id)
+    assert attached["attached"] == 1
+    assert attached["in_batch"] == 1
+    assert marking.codes_for_print(db, batch_id=batches[0].id) == [
+        marking.GS.join(raw.splitlines())]

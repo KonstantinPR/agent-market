@@ -580,6 +580,56 @@ class WarehouseDocItem(Base):
     doc: Mapped[WarehouseDoc] = relationship(back_populates="items")
 
 
+class MarkingBatch(Base):
+    """T-116: партия кодов «Честный знак» по приходу (обычный документ склада).
+
+    Партия создаётся только явной кнопкой «Подготовить ЧЗ» — импорт файла
+    кодов сам партии не создаёт. Источник — приход с контрагентом
+    «Инвентаризация» (новый тип документа не нужен).
+    """
+
+    __tablename__ = "marking_batches"
+    __table_args__ = (
+        Index("ix_marking_batches_gtin", "gtin"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    doc_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("warehouse_docs.id", ondelete="SET NULL"), nullable=True)
+    gtin: Mapped[str] = mapped_column(String(14), default="", nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
+
+    codes: Mapped[list["MarkingCode"]] = relationship(
+        back_populates="batch", cascade="all, delete-orphan")
+
+
+class MarkingCode(Base):
+    """T-116: код маркировки одной единицы товара (полный КМ, 85 символов)."""
+
+    __tablename__ = "marking_codes"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_marking_codes_code"),
+        Index("ix_marking_codes_gtin", "gtin"),
+        Index("ix_marking_codes_batch", "batch_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    batch_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("marking_batches.id", ondelete="SET NULL"), nullable=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False)
+    gtin: Mapped[str] = mapped_column(String(14), default="", nullable=False)
+    serial: Mapped[str] = mapped_column(String(100), default="")
+    check_code: Mapped[str] = mapped_column(String(20), default="")
+    crypto: Mapped[str] = mapped_column(Text, default="")
+    source_file: Mapped[str] = mapped_column(String(300), default="")
+    printed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
+
+    batch: Mapped[MarkingBatch] = relationship(back_populates="codes")
+
+
 class WbDetailRow(Base):
     """Строки «Детализации продаж» WB (финансовый отчёт) из файлов ЛК или finance-API.
 

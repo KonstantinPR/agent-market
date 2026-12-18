@@ -72,7 +72,7 @@ function _cabLinksFiltered(mp, force) {
 function cabLinksAll(force) { return _cabLinksFiltered(null, force); }
 function cabLinksFor(mp, force) { return _cabLinksFiltered(mp, force); }
 
-const UI_VERSION = "254";
+const UI_VERSION = "255";
 if (document.title) document.title = "Agent Market \u00B7 UI v" + UI_VERSION;
 
 function fmt(n) {
@@ -4374,6 +4374,15 @@ const whDocActionHeader = {
 // в «Вид таблицы» доступны все девять (связка и папка по умолчанию скрыты —
 // у Excel-приходов они пустые), кнопка «Строки» добавляется после панели.
 const whReceiptHeaders = whDocBaseHeaders;
+// T-116: у приходов вторая кнопка — заявка кодов «Честный знак» по документу.
+const whReceiptActionHeader = {
+  k: "_d", label: "",
+  render: (v, r) => r.id
+    ? '<button class="btn small" data-doc-id="' + r.id + '" title="Открыть товарные позиции этого документа: артикул, штрихкод, размер, количество и цена">Строки</button>'
+      + ' <button class="btn small" data-chz-doc-id="' + r.id + '" title="Подготовить заявку кодов Честный знак по этому приходу: скачать копию шаблона фирмы, заполненную артикулами, GTIN, количеством и ценой; создать партию">Подготовить ЧЗ</button>'
+    : "",
+  tip: "«Строки» открывает позиции документа. «Подготовить ЧЗ» создаёт партию и скачивает Excel-заявку для фирмы, выпускающей коды маркировки.",
+};
 
 function whSourceCell(v) {
   const labels = { excel: "Excel", ui: "Интерфейс", disk: "Яндекс.Диск", paths: "Папки WB" };
@@ -4597,9 +4606,143 @@ async function renderWhDocs(type, boxId, msgId, detailId) {
     pagedTable(box, whDocBaseHeaders, data.rows || [], whDocFooters(data.rows || []),
       null, null, { colviewTab: "wh-shipment" });
   } else {
-    const headers = colViewHeaders("wh-receipt", whReceiptHeaders).concat([whDocActionHeader]);
+    const headers = colViewHeaders("wh-receipt", whReceiptHeaders).concat([whReceiptActionHeader]);
     pagedTable(box, headers, data.rows || [], whDocFooters(data.rows || []),
       "#whRTablePager", colViewPinKeys("wh-receipt"), { colviewTab: "wh-receipt" });
+  }
+}
+
+// ── T-116: «Честный знак» по приходам ────────────────────────────────────────
+function chzMsg(text) {
+  const el = $("#whRCodesMsg");
+  if (el) el.textContent = text;
+  const head = $("#headerMsg");
+  if (head) head.textContent = text;
+}
+
+async function apiPost(path) {
+  const resp = await fetch("/api" + path, { method: "POST", signal: apiSignal() });
+  if (!resp.ok) throw new Error(resp.status + " " + (await resp.text()));
+  return resp.json();
+}
+
+function chzDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function chzFetchBlob(path, options, filename) {
+  const resp = await fetch("/api" + path, options);
+  if (!resp.ok) {
+    let detail = resp.status + " " + (await resp.text());
+    try { detail = JSON.parse(detail).detail || detail; } catch (e) { /* как есть */ }
+    throw new Error(detail);
+  }
+  chzDownload(await resp.blob(), filename);
+}
+
+async function chzPrepare(docId) {
+  chzMsg("Готовлю заявку ЧЗ по приходу №" + docId + "…");
+  try {
+    await chzFetchBlob(
+      "/warehouse/marking/request?doc_id=" + encodeURIComponent(docId),
+      { method: "POST" },
+      "chz_request_" + docId + ".xlsx",
+    );
+    chzMsg("Заявка ЧЗ скачана; партия создана. Заполните пустые атрибуты в Excel и отправьте файл фирме.");
+    await chzLoadBatches();
+  } catch (err) {
+    chzMsg("Ошибка заявки ЧЗ: " + apiErrorMessage(err));
+  }
+}
+
+async function chzImportCodes() {
+  const input = $("#whRCodesFile");
+  if (!input || !input.files || !input.files.length) {
+    chzMsg("Сначала выберите файл кодов ЧЗ (.csv, .txt, .xlsx)");
+    return;
+  }
+  chzMsg("Импортирую коды из " + input.files[0].name + "…");
+  try {
+    const fd = new FormData();
+    fd.append("file", input.files[0]);
+    const resp = await fetch("/api/marking/codes/import", { method: "POST", body: fd });
+    if (!resp.ok) throw new Error(resp.status + " " + (await resp.text()));
+    const r = await resp.json();
+    chzMsg("Коды ЧЗ: добавлено " + fmt(r.added) + ", дублей " + fmt(r.duplicates)
+      + ", невалидных " + fmt(r.invalid) + ". Партия не создавалась.");
+    await chzLoadBatches();
+  } catch (err) {
+    chzMsg("Ошибка импорта кодов: " + apiErrorMessage(err));
+  }
+}
+
+async function chzLoadBatches() {
+  const box = $("#whRBatches");
+  if (!box) return;
+  try {
+    const data = await api("/warehouse/marking/batches");
+    if (!data.count) {
+      box.innerHTML = '<div class="empty">Партий ЧЗ пока нет. Нажмите «Подготовить ЧЗ» в строке прихода.</div>';
+      return;
+    }
+    const headers = [
+      { k: "id", label: "Партия", render: cellFmts.int },
+      { k: "gtin", label: "GTIN", render: cellFmts.text },
+      { k: "quantity", label: "Заказано", num: true, render: cellFmts.int },
+      { k: "codes", label: "Кодов в партии", num: true, render: cellFmts.int },
+      { k: "note", label: "Примечание", render: cellFmts.text },
+      {
+        k: "_a", label: "",
+        render: (v, r) => '<button class="btn small" data-chz-attach="' + r.id
+          + '" title="Привязать свободные коды с этим GTIN к партии">Привязать коды</button>'
+          + ' <button class="btn small" data-chz-print="' + r.id
+          + '" title="Скачать ZIP с Data Matrix кодами этой партии">Печать</button>',
+      },
+    ];
+    pagedTable(box, headers, data.rows || [], null);
+  } catch (err) {
+    box.innerHTML = '<div class="empty">Не удалось загрузить партии ЧЗ: ' + escapeHtml(apiErrorMessage(err)) + "</div>";
+  }
+}
+
+async function chzAttach(batchId) {
+  chzMsg("Привязываю коды к партии №" + batchId + "…");
+  try {
+    const r = await apiPost("/marking/batches/" + batchId + "/attach");
+    chzMsg("Привязано кодов: " + fmt(r.attached) + "; в партии " + fmt(r.in_batch)
+      + "; свободных осталось " + fmt(r.free_left));
+    await chzLoadBatches();
+  } catch (err) {
+    chzMsg("Ошибка привязки: " + apiErrorMessage(err));
+  }
+}
+
+async function chzPrint(batchId) {
+  chzMsg("Собираю ZIP с кодами маркировки…");
+  try {
+    const data = await api("/marking/codes" + qs({
+      batch_id: batchId || undefined, limit: 5000,
+    }));
+    if (!data.count) {
+      chzMsg("Нет кодов для печати" + (batchId ? " в этой партии" : "") + ".");
+      return;
+    }
+    const fd = new FormData();
+    fd.append("codes", (data.codes || []).join("\n"));
+    fd.append("kind", "datamatrix");
+    fd.append("note", "ЧЕСТНЫЙ ЗНАК");
+    await chzFetchBlob("/automation/barcodes/build", { method: "POST", body: fd },
+      "chz_codes_" + (batchId || "free") + ".zip");
+    chzMsg("Готово: " + fmt(data.count) + " кодов в ZIP.");
+  } catch (err) {
+    chzMsg("Ошибка печати: " + apiErrorMessage(err));
   }
 }
 
@@ -16043,6 +16186,31 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     });
   });
+
+  // T-116: кнопки «Честный знак» на приходах и в панели кодов.
+  const whRTable = $("#whRTable");
+  if (whRTable) whRTable.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-chz-doc-id]");
+    if (btn) chzPrepare(Number(btn.dataset.chzDocId));
+  });
+  const chzImport = $("#whRCodesImport");
+  if (chzImport) chzImport.addEventListener("click", () => busyRun(chzImportCodes));
+  const chzPrintFree = $("#whRCodesPrint");
+  if (chzPrintFree) chzPrintFree.addEventListener("click", () => busyRun(() => chzPrint(null)));
+  const chzRefresh = $("#whRBatchesRefresh");
+  if (chzRefresh) chzRefresh.addEventListener("click", () => busyRun(chzLoadBatches));
+  const chzBatchBox = $("#whRBatches");
+  if (chzBatchBox) chzBatchBox.addEventListener("click", (ev) => {
+    const attach = ev.target.closest("[data-chz-attach]");
+    if (attach) {
+      busyRun(() => chzAttach(Number(attach.dataset.chzAttach)));
+      return;
+    }
+    const print = ev.target.closest("[data-chz-print]");
+    if (print) busyRun(() => chzPrint(Number(print.dataset.chzPrint)));
+  });
+  chzLoadBatches();
+
   initCardsUpload();
   initDetailUpload();
   initProductsUpload();

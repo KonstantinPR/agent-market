@@ -3,6 +3,7 @@
 from app.api._common import *  # noqa: F401,F403
 from sqlalchemy import or_
 
+from app.services import marking as marking_service
 from app.services import storage_settings as storage_service
 from app.services import warehouse_paths as warehouse_paths_service
 
@@ -370,3 +371,65 @@ async def api_wh_fromdisk(
     except yandex_service.YandexDiskError as e:
         raise HTTPException(502, str(e))
     return {"results": results}
+
+
+# ── T-116: «Честный знак» — заявка по приходу, коды и печать ───────────────────
+
+@router.post("/warehouse/marking/request")
+def api_marking_request(doc_id: int, db: Session = Depends(get_db)):
+    """Копия шаблона фирмы, заполненная по приходу, + партия по кнопке."""
+    try:
+        buf = marking_service.build_request_xlsx(db, doc_id)
+        batches = marking_service.create_batches(db, doc_id)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(400, str(e))
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="chz_request_{doc_id}.xlsx"',
+            "X-Marking-Batches": str(len(batches)),
+        },
+    )
+
+
+@router.get("/warehouse/marking/batches")
+def api_marking_batches(db: Session = Depends(get_db)):
+    rows = [{
+        "id": b.id, "doc_id": b.doc_id, "gtin": b.gtin,
+        "quantity": int(b.quantity or 0), "codes": len(b.codes),
+        "note": b.note, "created": b.created_at.isoformat() if b.created_at else "",
+    } for b in db.query(models.MarkingBatch).order_by(
+        models.MarkingBatch.created_at.desc(), models.MarkingBatch.id.desc()
+    ).all()]
+    return {"rows": rows, "count": len(rows)}
+
+
+@router.post("/marking/codes/import")
+async def api_marking_codes_import(
+    file: UploadFile = File(...), db: Session = Depends(get_db),
+):
+    """Коды фирмы из CSV/Excel в БД. Партию НЕ создаём — только кнопка."""
+    data = await file.read()
+    raw = marking_service.read_codes_file(file.filename or "", data)
+    res = marking_service.import_codes(db, raw, file.filename or "")
+    return {"filename": file.filename or "", **res}
+
+
+@router.post("/marking/batches/{batch_id}/attach")
+def api_marking_batch_attach(batch_id: int, db: Session = Depends(get_db)):
+    try:
+        return marking_service.attach_codes(db, batch_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+@router.get("/marking/codes")
+def api_marking_codes(
+    batch_id: Optional[int] = None,
+    gtin: str = "", limit: int = 1000,
+    db: Session = Depends(get_db),
+):
+    codes = marking_service.codes_for_print(db, batch_id=batch_id, gtin=gtin,
+                                            limit=limit)
+    return {"count": len(codes), "codes": codes}
